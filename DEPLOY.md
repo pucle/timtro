@@ -13,11 +13,16 @@ Báo cáo / PDF / tiện ích: mở thẳng từ địa chỉ Render (BACKEND_UR
 2. Cần: tài khoản Render và Vercel (đăng nhập bằng GitHub).
 
 ## 1. Backend trên Render
+> **Nếu Render hiện "Payment Information Required":** file `render.yaml` giờ đã là **gói Free** (không cần ổ đĩa). Lý do hay gặp của cửa sổ đó: Blueprint đặt gói trả phí, hoặc **không ghi gói** (Render mặc định tính gói Starter 7 USD/tháng). Bản trả phí cũ nằm ở `render.paid.yaml`.
+> Nếu cập nhật rồi mà Render vẫn đòi thẻ, bỏ cách Blueprint: **New → Web Service** → chọn repo → Runtime **Docker** → Instance Type **Free** → thêm biến môi trường như trong `render.yaml`. Nếu vẫn bắt nhập thẻ thì tài khoản của bạn bị yêu cầu xác minh bằng thẻ; không nhập thì chọn nền tảng khác hoặc chạy ngay trên máy bạn (`chay_web.bat`).
+> Gói Free: tự ngủ sau 15 phút (lần mở đầu mất ~1 phút), mất báo cáo khi khởi động lại, 512 MB RAM nên **không bật quét Facebook**; PDF dùng bản nhẹ (đặt sẵn `TIMTRO_PDF=reportlab`).
+
 1. Render Dashboard → **New → Blueprint** → chọn repo → Render đọc `render.yaml` ở thư mục gốc.
 2. Điền biến hỏi khi tạo: `NOMINATIM_EMAIL` (email thật của bạn). `ACCESS_CODE` để trống nếu không cần.
 3. Chờ build xong (5–10 phút lần đầu, ảnh Docker có sẵn Chromium). Mở `https://<tên-dịch-vụ>.onrender.com/api/health` → thấy `{"ok":true}`.
 4. Ghi lại địa chỉ `https://<tên-dịch-vụ>.onrender.com` — gọi là **BACKEND**.
 
+> **Muốn quét Facebook và PDF giống báo cáo HTML (trả phí, cần thẻ):** đổi tên `render.paid.yaml` thành `render.yaml`.
 > **Gói và chi phí (kiểm tra lại trên trang giá của Render):** quét Facebook mở Chromium, nên khuyên dùng gói 2 GB RAM (Standard, khoảng 25 USD/tháng) và ổ đĩa bền (khoảng 0,25 USD/GB/tháng). Gói Free tự "ngủ" sau 15 phút không dùng (lần mở đầu mất ~1 phút) và **không gắn được ổ đĩa**, nên mất phiên/báo cáo mỗi lần khởi động lại; chỉ nên dùng để thử, tắt nguồn Facebook.
 
 ## 2. Nối frontend với backend
@@ -52,6 +57,7 @@ Dùng khi không muốn Vercel chuyển tiếp `/api`:
 | `SECURE_COOKIE=true` | đã bật sẵn (HTTPS) |
 | `SERVE_FRONTEND=0` | backend chỉ làm API; đặt `1` nếu muốn Render phục vụ luôn giao diện |
 | `MAX_JOBS`, `MAX_FB_BROWSERS` | số lượt quét/Chromium chạy cùng lúc (gói 2 GB: để 1) |
+| `TIMTRO_PDF=reportlab` | PDF bản nhẹ, không cần Chromium (dùng cho gói Free) |
 | `FRONTEND_ORIGIN`, `COOKIE_SAMESITE` | chỉ cho chế độ gọi thẳng |
 | `OVERPASS_URLS` | (tuỳ chọn) danh sách máy chủ Overpass cách nhau dấu phẩy, nếu mặc định bị chặn/chậm |
 

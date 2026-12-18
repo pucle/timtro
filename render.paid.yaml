@@ -1,0 +1,33 @@
+# BẢN TRẢ PHÍ (cần thẻ): 2 GB RAM + ổ đĩa bền, dùng được quét Facebook. Muốn dùng: đổi tên file này thành render.yaml.
+services:
+  - type: web
+    name: timtro-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    region: singapore          # gần Việt Nam nhất; Facebook ít báo "đăng nhập lạ" hơn máy chủ Mỹ/EU
+    plan: standard             # 2 GB RAM. Chromium quét Facebook cần ~0,5–1 GB; gói 512 MB dễ hết bộ nhớ. (Nếu Render báo sai tên gói, dùng 1c-2g)
+    healthCheckPath: /api/health
+    autoDeploy: true
+    disk:                      # ổ đĩa bền: giữ phiên, cookie đã mã hoá và báo cáo khi redeploy/khởi động lại (gói Free không có ổ đĩa)
+      name: timtro-data
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: TIMTRO_DATA
+        value: /data
+      - key: SECURE_COOKIE
+        value: "true"
+      - key: SERVE_FRONTEND
+        value: "0"
+      - key: MAX_JOBS
+        value: "1"
+      - key: MAX_FB_BROWSERS
+        value: "1"
+      - key: MAP_PROVIDER
+        value: nominatim
+      - key: NOMINATIM_EMAIL    # BẮT BUỘC điền email thật (chính sách OpenStreetMap)
+        sync: false
+      - key: ACCESS_CODE        # tuỳ chọn: mã truy cập chung để người lạ không dùng tài nguyên của bạn
+        sync: false
+      - key: FRONTEND_ORIGIN    # tuỳ chọn: chỉ cần khi frontend gọi thẳng backend (xem DEPLOY.md)
+        sync: false

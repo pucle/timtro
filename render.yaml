@@ -1,20 +1,21 @@
-# Render Blueprint — backend Tìm Trọ (FastAPI + Chromium). Dùng: Render Dashboard → New → Blueprint → chọn repo.
+# Render Blueprint — bản MIỄN PHÍ cho backend Tìm Trọ. Dùng: Render Dashboard → New → Blueprint → chọn repo.
+# Gói free: 512 MB RAM, tự "ngủ" sau 15 phút không dùng (lần mở đầu mất ~1 phút), KHÔNG có ổ đĩa bền (báo cáo mất khi khởi động lại).
+# Vì vậy: quét các web tin đăng + ô dán bài thì ổn; KHÔNG bật quét Facebook (cần Chromium, ngốn RAM). PDF dùng bản nhẹ (reportlab).
+# Cần Facebook / PDF giống báo cáo HTML / lưu bền: dùng render.paid.yaml (đổi tên thành render.yaml).
 services:
   - type: web
     name: timtro-api
     runtime: docker
     dockerfilePath: ./Dockerfile
-    region: singapore          # gần Việt Nam nhất; Facebook ít báo "đăng nhập lạ" hơn máy chủ Mỹ/EU
-    plan: standard             # 2 GB RAM. Chromium quét Facebook cần ~0,5–1 GB; gói 512 MB dễ hết bộ nhớ. (Nếu Render báo sai tên gói, dùng 1c-2g)
+    region: singapore
+    plan: free
     healthCheckPath: /api/health
     autoDeploy: true
-    disk:                      # ổ đĩa bền: giữ phiên, cookie đã mã hoá và báo cáo khi redeploy/khởi động lại (gói Free không có ổ đĩa)
-      name: timtro-data
-      mountPath: /data
-      sizeGB: 5
     envVars:
       - key: TIMTRO_DATA
-        value: /data
+        value: /tmp/timtro
+      - key: TIMTRO_PDF
+        value: reportlab
       - key: SECURE_COOKIE
         value: "true"
       - key: SERVE_FRONTEND
@@ -27,7 +28,5 @@ services:
         value: nominatim
       - key: NOMINATIM_EMAIL    # BẮT BUỘC điền email thật (chính sách OpenStreetMap)
         sync: false
-      - key: ACCESS_CODE        # tuỳ chọn: mã truy cập chung để người lạ không dùng tài nguyên của bạn
-        sync: false
-      - key: FRONTEND_ORIGIN    # tuỳ chọn: chỉ cần khi frontend gọi thẳng backend (xem DEPLOY.md)
+      - key: ACCESS_CODE        # tuỳ chọn: mã truy cập chung
         sync: false

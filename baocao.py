@@ -6,6 +6,7 @@ Báo cáo trực quan:
 import base64
 import html
 import io
+import os
 import json
 import statistics
 from datetime import datetime
@@ -505,6 +506,8 @@ def export_pdf_reportlab(rows, stats, meta, run_dir, path, max_cards=60):
 
 def export_pdf(rows, stats, meta, run_dir, path, max_cards=60):
     """PDF giống báo cáo HTML (in bằng Chromium); nếu máy không có Chromium thì dùng bản reportlab đơn giản hơn."""
+    if os.environ.get("TIMTRO_PDF", "").strip().lower() == "reportlab":      # máy yếu (vd. Render free 512 MB): bỏ qua Chromium
+        return export_pdf_reportlab(rows, stats, meta, run_dir, path, max_cards)
     try:
         import baocao_pdf
         return baocao_pdf.export_pdf(rows, stats, meta, run_dir, path, max_cards)
