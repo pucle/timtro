@@ -8,5 +8,5 @@
  */
 window.TIMTRO_CONFIG = {
   API_BASE: "",
-  BACKEND_URL: ""
+  BACKEND_URL: "https://timtro-api.onrender.com"
 };
