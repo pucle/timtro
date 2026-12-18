@@ -1,0 +1,29 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TIMTRO_DATA: /data
+    volumes:
+      - ./data:/data
+    ports:
+      - "8000:8000"          # nếu dùng Caddy bên dưới, đổi thành "127.0.0.1:8000:8000"
+    shm_size: "1gb"          # Chromium cần bộ nhớ dùng chung đủ lớn
+    ipc: host
+
+  # (Tùy chọn) HTTPS tự động: chạy "docker compose --profile https up -d" sau khi trỏ tên miền về máy chủ và đặt DOMAIN trong .env
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [app]
+
+volumes:
+  caddy_data:

@@ -1,0 +1,22 @@
+TÌM TRỌ – TIỆN ÍCH KẾT NỐI FACEBOOK
+====================================
+Hướng dẫn đầy đủ (Windows / macOS / Linux, từng trình duyệt, có bảng xử lý lỗi):
+mở trang Tìm Trọ của bạn rồi vào   <địa chỉ trang>/huong-dan
+
+TÓM TẮT
+1) Giữ NGUYÊN thư mục này (đừng xóa / đổi tên / di chuyển) — trình duyệt đọc trực tiếp từ đây.
+2) Chrome/Edge/Brave/Cốc Cốc/Opera: mở trang tiện ích:
+      chrome://extensions   (Edge: edge://extensions · Brave: brave://extensions · Cốc Cốc: coccoc://extensions · Opera: opera://extensions)
+   -> bật "Developer mode / Chế độ nhà phát triển"
+   -> bấm "Load unpacked / Tải tiện ích đã giải nén"
+   -> chọn THƯ MỤC NÀY (thư mục có file manifest.json nằm ngay bên trong).
+   Firefox: about:debugging#/runtime/this-firefox -> "Load Temporary Add-on" -> chọn file manifest.json.
+3) Đăng nhập Facebook TÀI KHOẢN PHỤ (clone) trên chính trình duyệt đó (không dùng cửa sổ ẩn danh).
+4) Trên trang Tìm Trọ: Kết nối Facebook -> lấy "Địa chỉ trang" và "Mã kết nối" (8 ký tự).
+5) Mở tiện ích (biểu tượng mảnh ghép), nhập 2 giá trị đó, bấm "Gửi phiên Facebook", chọn "Cho phép" khi được hỏi quyền.
+6) Quay lại trang Tìm Trọ -> "Kiểm tra & chẩn đoán".
+
+LƯU Ý
+- Đừng đăng xuất Facebook trong trình duyệt đó sau khi gửi (đăng xuất làm phiên ở máy chủ mất hiệu lực).
+- Linux dùng Chrome bản Snap/Flatpak: đặt thư mục trong ~/Downloads hoặc ~/Documents.
+- Tiện ích chỉ đọc cookie của facebook.com và chỉ gửi tới địa chỉ bạn nhập, khi bạn bấm nút.

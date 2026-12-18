@@ -1,0 +1,66 @@
+# Triển khai: frontend trên Vercel, backend trên Render
+
+```
+Trình duyệt ──► Vercel (frontend/, file tĩnh)
+                 │  /api/*  (rewrite, cùng tên miền → cookie hoạt động bình thường)
+                 ▼
+               Render (Docker: FastAPI + Chromium) ── ổ đĩa /data (phiên, báo cáo)
+Báo cáo / PDF / tiện ích: mở thẳng từ địa chỉ Render (BACKEND_URL)
+```
+
+## 0. Chuẩn bị
+1. Đẩy cả thư mục `timtro/` lên một repo GitHub (`.gitignore` đã loại `data/`, `.env`).
+2. Cần: tài khoản Render và Vercel (đăng nhập bằng GitHub).
+
+## 1. Backend trên Render
+1. Render Dashboard → **New → Blueprint** → chọn repo → Render đọc `render.yaml` ở thư mục gốc.
+2. Điền biến hỏi khi tạo: `NOMINATIM_EMAIL` (email thật của bạn). `ACCESS_CODE` để trống nếu không cần.
+3. Chờ build xong (5–10 phút lần đầu, ảnh Docker có sẵn Chromium). Mở `https://<tên-dịch-vụ>.onrender.com/api/health` → thấy `{"ok":true}`.
+4. Ghi lại địa chỉ `https://<tên-dịch-vụ>.onrender.com` — gọi là **BACKEND**.
+
+> **Gói và chi phí (kiểm tra lại trên trang giá của Render):** quét Facebook mở Chromium, nên khuyên dùng gói 2 GB RAM (Standard, khoảng 25 USD/tháng) và ổ đĩa bền (khoảng 0,25 USD/GB/tháng). Gói Free tự "ngủ" sau 15 phút không dùng (lần mở đầu mất ~1 phút) và **không gắn được ổ đĩa**, nên mất phiên/báo cáo mỗi lần khởi động lại; chỉ nên dùng để thử, tắt nguồn Facebook.
+
+## 2. Nối frontend với backend
+Sửa 2 file trong `frontend/`, rồi commit & push:
+
+| File | Sửa |
+|---|---|
+| `vercel.json` | thay `https://TEN-DICH-VU-CUA-BAN.onrender.com` bằng **BACKEND** |
+| `assets/config.js` | đặt `BACKEND_URL: "https://<tên-dịch-vụ>.onrender.com"` (giữ `API_BASE: ""`) |
+
+## 3. Frontend trên Vercel
+1. Vercel → **Add New → Project** → chọn repo.
+2. **Root Directory: `frontend`**, Framework Preset: **Other**, để trống Build/Output (file tĩnh).
+3. Deploy → mở `https://<dự-án>.vercel.app`. Góc trên phải hiện **Máy chủ sẵn sàng** là thông.
+
+## 4. Kiểm tra nhanh
+- Gõ "Bách khoa Hà Nội" → chọn kết quả → hiện phường/xã → **Bắt đầu tìm** (tắt Facebook để thử trước).
+- Báo cáo: mở HTML, PDF, CSV. Link "Mở bài gốc" phải dẫn tới bài Facebook thật; tin không lấy được link bài sẽ hiện **"Tìm bài này trên Facebook"** hoặc **"Mở nhóm"** thay vì link hỏng.
+- Kết nối Facebook: ô "Địa chỉ máy chủ" trong hộp thoại là **BACKEND** — nhập đúng địa chỉ đó vào tiện ích Chrome.
+
+## Cách khác: frontend gọi thẳng Render (không rewrite)
+Dùng khi không muốn Vercel chuyển tiếp `/api`:
+1. `assets/config.js`: `API_BASE: "https://<tên-dịch-vụ>.onrender.com"`.
+2. Render → Environment: `FRONTEND_ORIGIN=https://<dự-án>.vercel.app`, `COOKIE_SAMESITE=none`.
+3. Nhược điểm: một số trình duyệt (Safari, chế độ chặn cookie bên thứ ba) chặn cookie phiên, nên cách rewrite ở trên ổn định hơn.
+
+## Biến môi trường (Render)
+| Biến | Ý nghĩa |
+|---|---|
+| `NOMINATIM_EMAIL` | email liên hệ bắt buộc của dịch vụ bản đồ OSM |
+| `ACCESS_CODE` | (tuỳ chọn) mã truy cập chung |
+| `SECURE_COOKIE=true` | đã bật sẵn (HTTPS) |
+| `SERVE_FRONTEND=0` | backend chỉ làm API; đặt `1` nếu muốn Render phục vụ luôn giao diện |
+| `MAX_JOBS`, `MAX_FB_BROWSERS` | số lượt quét/Chromium chạy cùng lúc (gói 2 GB: để 1) |
+| `FRONTEND_ORIGIN`, `COOKIE_SAMESITE` | chỉ cho chế độ gọi thẳng |
+| `OVERPASS_URLS` | (tuỳ chọn) danh sách máy chủ Overpass cách nhau dấu phẩy, nếu mặc định bị chặn/chậm |
+
+## Nguồn dữ liệu
+Mặc định quét các web tin đăng công khai (phongtro.vn, muaban.net, Nhà Tốt, guland.vn...) — **không cần đăng nhập**. Ô "Dán bài Facebook / tin bạn tự thấy" cho phép đưa thêm bài bạn tự chép; Facebook tự động là tuỳ chọn, mặc định tắt.
+Kết quả tìm vị trí được lưu cache trong `/data/geo_cache.json` (ổ đĩa bền), nên tìm lại cùng khu vực gần như tức thì.
+
+## Lưu ý Facebook
+Quét Facebook tự động trái điều khoản của Facebook. Máy chủ Render ở Singapore có IP khác máy bạn nên Facebook có thể đòi đăng nhập lại/checkpoint: dùng tài khoản phụ và bấm **Kiểm tra và chẩn đoán** trong hộp thoại kết nối.
+
+## PDF
+PDF được in bằng Chromium trong ảnh Docker nên giống hệt báo cáo HTML. Nếu máy không có Chromium (chạy local không cài Playwright), hệ thống tự dùng bản PDF đơn giản hơn (reportlab). Đặt `TIMTRO_CHROMIUM_PATH` để chỉ định Chrome/Chromium có sẵn.

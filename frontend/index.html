@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tìm Trọ – tìm phòng trọ quanh trường, toàn quốc</title>
+<meta name="description" content="Chọn trường hoặc địa điểm trên bản đồ, đặt ngân sách. Tìm Trọ quét nhiều web tin đăng và Facebook, lọc trùng và chấm điểm để chọn ra những phòng phù hợp nhất.">
+<meta name="theme-color" content="#14202f">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<header class="nav"><div class="in">
+  <a class="logo" href="/"><i><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></i>Tìm Trọ</a>
+  <span class="tag">Tìm phòng trọ quanh trường, toàn quốc</span>
+  <span class="sp"></span>
+  <span class="srv" id="srv" title="Trạng thái máy chủ">Đang kết nối…</span>
+  <a class="nl" id="guidenav" href="/huong-dan.html" target="_blank" rel="noopener">Hướng dẫn</a>
+</div></header>
+<div class="wake" id="wake" hidden>Máy chủ đang khởi động sau thời gian nghỉ — có thể mất khoảng một phút. Bạn cứ nhập thông tin, trang sẽ tự kết nối.</div>
+
+<!-- ============ FORM ============ -->
+<main id="view-form" class="split">
+  <section class="panel" aria-label="Thiết lập tìm kiếm">
+    <div class="intro">
+      <h1>Tìm phòng trọ quanh trường của bạn</h1>
+      <p>Chọn nơi cần ở gần, đặt ngân sách. Tìm Trọ quét nhiều web và Facebook, lọc tin trùng rồi chọn ra những phòng phù hợp nhất.</p>
+      <div class="trust">
+        <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Không cần tạo tài khoản</span>
+        <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Không lưu mật khẩu</span>
+        <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Facebook là tuỳ chọn</span>
+      </div>
+    </div>
+
+    <div class="steps-rail">
+    <div class="card">
+      <h2><span class="step">1</span> Bạn muốn ở gần đâu?</h2>
+      <div class="searchbox">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="text" placeholder="Tên trường hoặc địa điểm" autocomplete="off" aria-label="Tìm địa điểm">
+        <ul id="suggest" class="suggest" hidden></ul>
+      </div>
+      <div class="row">
+        <label class="grow">Bán kính tìm: <b id="radlabel">2 km</b>
+          <input id="radius" type="range" min="0.5" max="6" step="0.5" value="2"></label>
+      </div>
+      <div id="placeinfo" class="placeinfo">Chưa chọn vị trí — gõ tên trường rồi chọn kết quả, hoặc bấm lên bản đồ.</div>
+      <div id="geoinfo" class="geoinfo" hidden>
+        <div><b id="geoprov"></b> — phường/xã trong khu vực (bấm để bỏ bớt):</div>
+        <div id="wardchips" class="chips" style="margin-top:6px"></div>
+        <div class="hint" id="geometa"></div>
+        <details id="admin" class="adv"><summary>Nhận diện chưa đúng? Sửa tay tỉnh / quận / phường</summary>
+          <div class="row"><label>Tỉnh/Thành <input id="adm_prov" type="text" placeholder="Thành phố Hồ Chí Minh"></label>
+            <label class="grow">Quận/Huyện (cách nhau dấu phẩy) <input id="adm_dist" type="text" placeholder="Quận 3, Quận 10"></label></div>
+          <div class="row"><label class="grow">Phường/Xã (cách nhau dấu phẩy) <input id="adm_ward" type="text" placeholder="Phường Võ Thị Sáu, Phường 6"></label>
+            <button class="btn small" id="adm_apply" type="button">Áp dụng</button></div>
+          <div class="hint">Dùng khi bản đồ không nhận ra khu vực (dữ liệu có thể chưa cập nhật sau sắp xếp đơn vị hành chính). Facebook vẫn quét theo tên địa điểm; các web tin đăng cần tên tỉnh/quận.</div>
+        </details>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="step">2</span> Ngân sách và số tin</h2>
+      <div class="row">
+        <label>Từ <input id="pmin" type="number" min="0" step="0.5" value="1"> triệu</label>
+        <label>đến <input id="pmax" type="number" min="0.5" step="0.5" value="3.5"> triệu/tháng</label>
+      </div>
+      <div class="chips" id="pricechips"></div>
+      <div class="row">
+        <label>Số tin tối đa trong báo cáo:
+          <select id="maxbai"><option>30</option><option>50</option><option selected>100</option><option>150</option><option>200</option><option value="custom">Khác…</option></select>
+          <input id="maxbai_c" type="number" min="5" max="300" style="display:none;width:90px" placeholder="5–300"></label>
+      </div>
+      <div class="hint">Tool quét <b>nhiều hơn</b> số này, lọc trùng, chấm điểm rồi chỉ giữ số tin <b>tốt nhất</b> bạn chọn.</div>
+      <div class="hint" style="margin-top:12px"><b>Loại hình</b> bạn muốn (homestay, khách sạn, mặt bằng, tin bán luôn bị loại):</div>
+      <div class="chips" id="loaihinh">
+        <label class="chip on"><input type="checkbox" value="Phòng trọ" checked hidden>Phòng trọ</label>
+        <label class="chip on"><input type="checkbox" value="Ở ghép" checked hidden>Ở ghép / KTX</label>
+        <label class="chip on"><input type="checkbox" value="CHDV/chung cư mini" checked hidden>CHDV / chung cư mini</label>
+        <label class="chip"><input type="checkbox" value="Nguyên căn" hidden>Nhà nguyên căn</label>
+        <label class="chip"><input type="checkbox" value="Căn hộ" hidden>Căn hộ chung cư</label>
+      </div>
+      <div class="modes" id="modes">
+        <label><input type="radio" name="mode" value="nhanh"> <b>Nhanh</b><small>Quét vừa đủ</small></label>
+        <label><input type="radio" name="mode" value="can_bang" checked> <b>Cân bằng</b><small>Quét gấp 2 để chọn lọc</small></label>
+        <label><input type="radio" name="mode" value="ky"> <b>Kỹ</b><small>Quét gấp 3, lâu hơn</small></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="step">3</span> Phòng thế nào là tốt với bạn?</h2>
+      <div class="hint"><b>Ưu tiên</b> cộng điểm; <b>Bắt buộc</b> loại tin ghi rõ là không có và trừ mạnh tin không nhắc tới. Tiện ích không được nhắc trong tin được coi là <i>chưa rõ</i>.</div>
+      <div id="prefs" class="prefs"></div>
+      <a href="#" id="moreprefs" class="link">Xem thêm tiện ích</a>
+    </div>
+
+    <div class="card">
+      <h2><span class="step">4</span> Quét từ đâu?</h2>
+      <div id="sites" class="sites"></div>
+      <details class="adv paste">
+        <summary>Dán bài Facebook / tin bạn tự thấy (không cần đăng nhập)</summary>
+        <div class="hint">Mở bài trên Facebook như bình thường, chép nội dung (kèm link nếu có) rồi dán vào đây. Nhiều bài thì ngăn cách bằng một dòng <code>---</code> hoặc 2 dòng trống. Tool sẽ lọc giá, chấm điểm và gộp trùng cùng các nguồn khác.</div>
+        <textarea id="pastetext" rows="6" placeholder="Cho thuê phòng 20m2 gần Bách Khoa, giá 2,5tr, LH 09xxxxxxxx&#10;https://www.facebook.com/groups/.../posts/...&#10;---&#10;(bài tiếp theo)"></textarea>
+      </details>
+      <details class="adv fbopt" id="fbbox">
+        <summary>Facebook — không bắt buộc, chỉ bật nếu thật cần</summary>
+        <div class="hint"><b>Các web ở trên không cần đăng nhập.</b> Quét Facebook phải dùng phiên đăng nhập của bạn, có rủi ro với tài khoản và trái điều khoản của Facebook. Chỉ nên bật khi các nguồn trên chưa đủ tin. Chạy tool ngay trên máy bạn thì phiên đăng nhập không rời khỏi máy.</div>
+        <div class="top">
+          <label><input type="checkbox" id="fbon"> Quét nhóm thuê trọ, bài đăng, bình luận trên Facebook</label>
+          <span id="fbstatus" class="pill">Chưa kết nối</span>
+          <button class="btn small ghost" id="fbconnect" type="button">Kết nối Facebook</button>
+        </div>
+        <div class="hint">Dùng <b>tài khoản Facebook phụ</b> đã tham gia các nhóm thuê trọ. <a id="guidelink" href="/huong-dan.html" target="_blank" rel="noopener">Hướng dẫn kết nối chi tiết</a></div>
+      </details>
+      <details class="adv">
+        <summary>Tuỳ chọn nâng cao</summary>
+        <div class="row"><label>Từ khóa thêm <input id="kw" type="text" placeholder="gác xép, ở ghép"></label></div>
+        <div class="row"><label>Chỉ tin trong <input id="age" type="number" min="0" value="0" style="width:70px"> ngày (0 = bất kỳ)</label>
+          <label>Tối đa <input id="mins" type="number" min="2" value="20" style="width:70px"> phút</label></div>
+        <div class="row">
+          <label><input type="checkbox" id="cmt" checked> Quét cả bình luận</label>
+          <label><input type="checkbox" id="img" checked> Tải ảnh vào báo cáo</label>
+          <label><input type="checkbox" id="seek"> Hiện cả bài của người đang tìm trọ</label>
+        </div>
+      </details>
+    </div>
+    </div>
+
+    <div class="dock">
+      <div class="sum"><span id="sumplace">Chưa chọn vị trí</span><span>Giá <b id="sumprice">1–3,5 triệu</b></span><span>Nguồn <b id="sumsrc">—</b></span></div>
+      <div id="formerr" class="err" hidden></div>
+      <button class="btn big" id="start" type="button">Bắt đầu tìm</button>
+    </div>
+    <div class="foot">Thông tin tổng hợp tự động từ các web/nhóm công khai, chỉ mang tính tham khảo — luôn xem phòng trực tiếp trước khi đặt cọc. Điểm và cảnh báo chỉ là gợi ý dựa trên chữ trong tin.</div>
+  </section>
+
+  <aside class="mapcol" aria-label="Bản đồ">
+    <div id="map"></div>
+    <div id="mapnote" class="mapnote"></div>
+    <div class="pin" id="pin" hidden><b id="pinname"></b><span id="pinsub"></span></div>
+  </aside>
+</main>
+
+<!-- ============ TIẾN ĐỘ ============ -->
+<main id="view-run" class="run" hidden>
+  <div class="card">
+    <h2 id="runtitle">Đang quét…</h2>
+    <div class="bar"><i id="barfill"></i></div>
+    <div class="barlabel"><b id="cnt">0</b> / <b id="tgt">0</b> tin trong vùng quét · <span id="elapsed">0:00</span></div>
+    <div id="srcs" class="chips"></div>
+    <div id="phase" class="hint"></div>
+    <div class="row"><button class="btn danger" id="stop" type="button">Dừng và xem kết quả</button></div>
+  </div>
+  <div class="card"><h3>Tin vừa tìm thấy</h3><div id="live" class="live"></div></div>
+  <details class="card"><summary>Nhật ký</summary><pre id="log" class="log"></pre></details>
+</main>
+
+<!-- ============ KẾT QUẢ ============ -->
+<main id="view-done" class="done" hidden>
+  <div class="card">
+    <h2 id="donetitle">Xong!</h2>
+    <div id="donesum" class="hint"></div>
+    <div id="notes" class="notes"></div>
+    <div class="row" id="dl"></div>
+    <div class="row"><button class="btn ghost" id="again" type="button">Tìm lại với tuỳ chọn khác</button></div>
+  </div>
+  <iframe id="reportframe" title="Báo cáo" class="report"></iframe>
+</main>
+
+<!-- ============ HỘP THOẠI FACEBOOK ============ -->
+<div id="fbmodal" class="modal" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="fbtitle">
+    <button class="x" id="fbclose" type="button" aria-label="Đóng">✕</button>
+    <h2 id="fbtitle">Kết nối Facebook</h2>
+    <div class="warnbox"><b>Dùng tài khoản phụ.</b> Công cụ tự động đọc Facebook có thể khiến tài khoản bị hạn chế hoặc yêu cầu xác minh. Chúng tôi <b>không nhận mật khẩu</b> — chỉ nhận phiên đăng nhập (cookie), lưu <b>đã mã hóa</b>, tự xóa sau vài ngày và bạn xóa được bất cứ lúc nào.</div>
+    <div class="tabs"><button class="tab on" data-t="ext" type="button">Tiện ích trình duyệt</button><button class="tab" data-t="paste" type="button">Dán cookie JSON</button></div>
+    <div id="tab-ext">
+      <p><b><a id="guidelink2" href="/huong-dan.html" target="_blank" rel="noopener">Xem hướng dẫn từng bước cho Windows, macOS, Linux</a></b> (Chrome, Edge, Brave, Cốc Cốc, Opera, Firefox).</p>
+      <ol>
+        <li><a id="extlink" href="/extension.zip">Tải tiện ích</a> và <b>giải nén ra một thư mục cố định</b>.</li>
+        <li>Mở trang quản lý tiện ích (<code>chrome://extensions</code>, Edge: <code>edge://extensions</code>), bật <b>Chế độ nhà phát triển</b>, chọn <b>Tải tiện ích đã giải nén</b>.</li>
+        <li>Đăng nhập Facebook phụ trên chính trình duyệt đó (không dùng cửa sổ ẩn danh).</li>
+        <li>Bấm biểu tượng tiện ích, nhập <b>địa chỉ máy chủ</b> và <b>mã kết nối</b> bên dưới, rồi bấm <b>Gửi phiên Facebook</b>.</li>
+      </ol>
+      <div class="codebox"><div>Địa chỉ máy chủ: <code id="srvurl"></code></div><div>Mã kết nối: <code id="code"></code></div></div>
+    </div>
+    <div id="tab-paste" hidden>
+      <ol>
+        <li>Cài tiện ích <b>Cookie-Editor</b>, mở facebook.com đã đăng nhập, bấm <b>Export → JSON</b>.</li>
+        <li>Dán nội dung vào ô dưới rồi bấm Lưu.</li>
+      </ol>
+      <textarea id="cookietext" rows="6" placeholder='[{"name":"c_user", ...}]'></textarea>
+      <div class="row"><button class="btn" id="cookiesave" type="button">Lưu phiên</button></div>
+    </div>
+    <div id="fbmsg" class="hint"></div>
+    <img id="fbshot" alt="Ảnh Facebook hiển thị khi kiểm tra" hidden style="max-width:100%;border:1px solid var(--line);border-radius:10px;margin:6px 0">
+    <div class="row">
+      <button class="btn small" id="fbcheck" type="button">Kiểm tra và chẩn đoán</button>
+      <button class="btn small danger" id="fbdel" type="button">Xóa phiên Facebook</button>
+    </div>
+  </div>
+</div>
+
+<div id="unlock" class="modal" hidden><div class="dialog"><h2>Nhập mã truy cập</h2>
+  <div class="row"><input id="unlockcode" type="password" placeholder="Mã truy cập" class="grow"> <button class="btn" id="unlockbtn" type="button">Vào</button></div><div id="unlockerr" class="err"></div></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="/assets/config.js"></script>
+<script src="/assets/app.js"></script>
+</body>
+</html>
