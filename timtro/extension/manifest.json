@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Tìm Trọ – Kết nối Facebook",
+  "version": "1.0",
+  "description": "Gửi phiên đăng nhập Facebook (nên dùng tài khoản phụ) tới máy chủ Tìm Trọ của bạn.",
+  "permissions": ["cookies", "storage"],
+  "host_permissions": ["*://*.facebook.com/*"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "action": {"default_popup": "popup.html", "default_title": "Kết nối Facebook với Tìm Trọ"}
+}

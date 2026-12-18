@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hướng dẫn kết nối Facebook – Tìm Trọ</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/assets/style.css">
+<style>
+.os-tabs,.br-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.os-tabs button,.br-tabs button{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;border-radius:8px;cursor:pointer;font-size:15px}
+.os-tabs button.on,.br-tabs button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.pane{display:none}.pane.on{display:block}
+ol.steps{padding-left:22px}ol.steps li{margin:8px 0}
+kbd,code{background:var(--line);padding:2px 7px;border-radius:5px;font-family:Consolas,Menlo,monospace;font-size:13px}
+pre{background:var(--bg);padding:10px 12px;border-radius:8px;overflow:auto;font-size:13px}
+.tip{background:rgba(24,128,56,.1);padding:9px 13px;border-radius:9px;margin:10px 0;font-size:14px}
+.bad{background:rgba(217,48,37,.08);padding:9px 13px;border-radius:9px;margin:10px 0;font-size:14px}
+table.err{width:100%;border-collapse:collapse;font-size:14px}table.err td,table.err th{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top}
+h2 .step{flex:none}
+</style></head><body>
+<header class="hero"><div class="wrap"><h1>📖 Kết nối Facebook với Tìm Trọ</h1>
+<p>Hướng dẫn từng bước cho <b>Windows · macOS · Linux</b>. Không cần nhập mật khẩu vào trang web — chỉ gửi “phiên đăng nhập” của <b>tài khoản Facebook phụ (clone)</b>.</p></div></header>
+<main class="wrap">
+
+<div class="card"><h2>Tổng quan (3 việc)</h2>
+<ol class="steps">
+<li><b>Cài tiện ích</b> “Tìm Trọ – Kết nối Facebook” vào trình duyệt (làm 1 lần).</li>
+<li><b>Đăng nhập Facebook phụ</b> trên chính trình duyệt đó.</li>
+<li><b>Bấm tiện ích → gửi phiên</b> tới trang Tìm Trọ bằng “địa chỉ trang” + “mã kết nối”, rồi bấm <i>Kiểm tra &amp; chẩn đoán</i> trên trang web.</li>
+</ol>
+<div class="tip">💡 Nên tạo <b>hồ sơ trình duyệt riêng</b> chỉ dành cho tài khoản phụ (Chrome: bấm ảnh đại diện góc phải → <i>Thêm</i> → <i>Tiếp tục mà không đăng nhập</i>). Như vậy không lẫn với tài khoản chính và bạn không vô tình đăng xuất nó.</div>
+<div class="bad">⚠ Đừng bấm <b>Đăng xuất</b> Facebook trên trình duyệt đó sau khi đã gửi phiên — đăng xuất sẽ làm phiên ở máy chủ mất hiệu lực. Muốn dừng dùng thì bấm “Xóa phiên Facebook” trên trang Tìm Trọ.</div>
+</div>
+
+<div class="card"><h2><span class="step">A</span> Chọn hệ điều hành của bạn</h2>
+<div class="os-tabs" id="ostabs"><button data-os="windows">🪟 Windows</button><button data-os="macos">🍎 macOS</button><button data-os="linux">🐧 Linux</button></div>
+
+<!-- ============ WINDOWS ============ -->
+<div class="pane" id="os-windows">
+<h3>Bước 1 — Tải và giải nén tiện ích</h3>
+<ol class="steps">
+<li>Bấm <a href="/extension.zip"><b>Tải tiện ích (timtro-extension.zip)</b></a>. File thường nằm trong thư mục <code>Downloads</code> (Tải xuống).</li>
+<li>Mở <b>File Explorer</b> (<kbd>Windows</kbd>+<kbd>E</kbd>) → vào <code>Downloads</code> → <b>chuột phải</b> vào <code>timtro-extension.zip</code> → chọn <b>Extract All…</b> (Giải nén tất cả).</li>
+<li>Trong ô <i>Files will be extracted to this folder</i>, bấm <b>Browse…</b> và chọn một nơi <b>cố định</b>, ví dụ <code>C:\TimTro</code> hoặc <code>Documents</code>. Bấm <b>Extract</b>.</li>
+<li>Mở thư mục vừa giải nén cho tới khi thấy file <code>manifest.json</code> cùng với <code>popup.html</code>, <code>popup.js</code>. Thư mục chứa các file này chính là thư mục cần nạp (ví dụ <code>C:\TimTro\timtro-extension</code>).</li>
+</ol>
+<div class="bad">⚠ <b>Không xóa, không đổi tên, không di chuyển</b> thư mục này sau khi nạp — trình duyệt đọc trực tiếp từ đó. Nếu lỡ xóa, tiện ích sẽ biến mất.</div>
+</div>
+
+<!-- ============ MACOS ============ -->
+<div class="pane" id="os-macos">
+<h3>Bước 1 — Tải và giải nén tiện ích</h3>
+<ol class="steps">
+<li>Bấm <a href="/extension.zip"><b>Tải tiện ích (timtro-extension.zip)</b></a>. Chrome/Edge lưu vào <code>~/Downloads</code>; Safari thường tự giải nén sẵn.</li>
+<li>Mở <b>Finder → Downloads</b>, <b>nhấp đúp</b> vào <code>timtro-extension.zip</code> — macOS tự tạo thư mục <code>timtro-extension</code> bên cạnh.</li>
+<li><b>Kéo thư mục</b> <code>timtro-extension</code> sang <code>Documents</code> (hoặc thư mục bạn muốn giữ lâu dài). Mở thử: phải thấy <code>manifest.json</code>, <code>popup.html</code>, <code>popup.js</code> ngay bên trong.</li>
+</ol>
+<div class="bad">⚠ Giữ nguyên thư mục này vĩnh viễn (đừng bỏ vào Thùng rác), vì trình duyệt đọc trực tiếp từ đó.</div>
+<div class="tip">Không thấy file <code>.json</code>? Đó là do Finder ẩn một số đuôi file. Chỉ cần thấy <code>popup.html</code> và <code>popup.js</code> là đúng thư mục.</div>
+</div>
+
+<!-- ============ LINUX ============ -->
+<div class="pane" id="os-linux">
+<h3>Bước 1 — Tải và giải nén tiện ích</h3>
+<ol class="steps">
+<li>Bấm <a href="/extension.zip"><b>Tải tiện ích (timtro-extension.zip)</b></a> (thường lưu vào <code>~/Downloads</code>).</li>
+<li><b>Cách đồ họa:</b> mở trình quản lý file → chuột phải <code>timtro-extension.zip</code> → <b>Extract Here / Giải nén tại đây</b> (rồi chuyển thư mục sang nơi cố định như <code>~/timtro</code>).<br>
+<b>Hoặc dùng Terminal:</b></li>
+</ol>
+<pre>mkdir -p ~/timtro
+unzip ~/Downloads/timtro-extension.zip -d ~/timtro
+ls ~/timtro/timtro-extension      # phải thấy manifest.json popup.html popup.js</pre>
+<div class="tip">Chưa có <code>unzip</code>? Debian/Ubuntu: <code>sudo apt install unzip</code> · Fedora: <code>sudo dnf install unzip</code> · Arch: <code>sudo pacman -S unzip</code>.</div>
+<div class="bad">⚠ Chrome cài bằng <b>Snap</b> hoặc <b>Flatpak</b> có thể không đọc được thư mục nằm ngoài vùng cho phép (lỗi “không đọc được manifest”). Hãy đặt thư mục trong <code>~/Downloads</code> hoặc <code>~/Documents</code> (có quyền sẵn), hoặc dùng bản <code>.deb</code> của Chrome.</div>
+</div>
+
+<h3 style="margin-top:22px">Bước 2 — Nạp tiện ích vào trình duyệt (chọn trình duyệt bạn dùng)</h3>
+<div class="br-tabs" id="brtabs">
+<button data-br="chrome">Google Chrome</button><button data-br="edge">Microsoft Edge</button><button data-br="brave">Brave</button>
+<button data-br="coccoc">Cốc Cốc</button><button data-br="opera">Opera</button><button data-br="firefox">Firefox</button><button data-br="safari">Safari</button>
+</div>
+
+<div class="pane" id="br-chrome"><ol class="steps">
+<li>Mở Chrome, gõ vào thanh địa chỉ: <code>chrome://extensions</code> rồi <kbd>Enter</kbd>.</li>
+<li>Góc <b>trên bên phải</b>, bật công tắc <b>Developer mode</b> (Chế độ dành cho nhà phát triển).</li>
+<li>Bấm nút <b>Load unpacked</b> (Tải tiện ích đã giải nén) vừa hiện ra ở góc trên bên trái.</li>
+<li>Chọn <b>thư mục chứa <code>manifest.json</code></b> (thư mục <code>timtro-extension</code> ở Bước 1) → <b>Select Folder</b> (Windows) / <b>Open</b> (macOS/Linux).</li>
+<li>Thấy thẻ <b>“Tìm Trọ – Kết nối Facebook”</b> là xong. Bấm biểu tượng <b>mảnh ghép 🧩</b> trên thanh công cụ → bấm <b>ghim 📌</b> cạnh tiện ích để dễ mở.</li>
+</ol><div class="tip">Mỗi lần mở Chrome có thể hiện cảnh báo “Tắt các tiện ích ở chế độ nhà phát triển” — bấm <b>Hủy/Giữ</b>, đừng bấm Tắt. Không ảnh hưởng việc gửi phiên: bạn chỉ cần dùng tiện ích đúng 1 lần.</div></div>
+
+<div class="pane" id="br-edge"><ol class="steps">
+<li>Gõ <code>edge://extensions</code> vào thanh địa chỉ.</li>
+<li>Bật <b>Developer mode</b> (Chế độ dành cho nhà phát triển) — công tắc ở <b>cột bên trái, phía dưới</b>.</li>
+<li>Bấm <b>Load unpacked</b> (Tải giải nén) → chọn thư mục chứa <code>manifest.json</code>.</li>
+<li>Bấm biểu tượng <b>mảnh ghép</b> ở thanh công cụ → ghim tiện ích.</li></ol></div>
+
+<div class="pane" id="br-brave"><ol class="steps">
+<li>Gõ <code>brave://extensions</code>.</li><li>Bật <b>Developer mode</b> (góc trên phải) → <b>Load unpacked</b> → chọn thư mục chứa <code>manifest.json</code>.</li>
+<li>Ghim tiện ích bằng biểu tượng mảnh ghép.</li></ol></div>
+
+<div class="pane" id="br-coccoc"><ol class="steps">
+<li>Gõ <code>coccoc://extensions</code> (hoặc menu Cốc Cốc → Tiện ích).</li><li>Bật <b>Chế độ nhà phát triển</b> → <b>Tải tiện ích đã giải nén</b> → chọn thư mục chứa <code>manifest.json</code>.</li></ol></div>
+
+<div class="pane" id="br-opera"><ol class="steps">
+<li>Gõ <code>opera://extensions</code>.</li><li>Bật <b>Developer mode</b> → <b>Load unpacked</b> → chọn thư mục chứa <code>manifest.json</code>.</li></ol></div>
+
+<div class="pane" id="br-firefox"><ol class="steps">
+<li>Gõ <code>about:debugging#/runtime/this-firefox</code> vào thanh địa chỉ.</li>
+<li>Bấm <b>Load Temporary Add-on…</b> (Tải Add-on tạm thời).</li>
+<li>Vào thư mục tiện ích và chọn <b>file <code>manifest.json</code></b> (ở Firefox chọn <i>file</i>, không chọn thư mục).</li></ol>
+<div class="bad">⚠ Add-on tạm thời <b>bị gỡ khi bạn đóng Firefox</b>; nhưng bạn chỉ cần dùng nó đúng lúc gửi phiên (làm xong rồi đóng cũng được). Firefox đòi hỏi cấp quyền trong lúc dùng: bấm <i>Cho phép</i>. Nếu gặp lỗi, dùng “Cách 2” bên dưới.</div></div>
+
+<div class="pane" id="br-safari"><div class="bad">Safari không nạp được tiện ích kiểu này. Hãy dùng <b>Chrome/Edge/Firefox</b> hoặc làm theo <b>Cách 2 (Cookie-Editor)</b> bên dưới.</div></div>
+
+<h3 style="margin-top:22px">Bước 3 — Đăng nhập Facebook phụ</h3>
+<ol class="steps">
+<li>Trong <b>cùng trình duyệt/hồ sơ</b> vừa nạp tiện ích, mở <a href="https://www.facebook.com" target="_blank" rel="noopener">facebook.com</a> và đăng nhập bằng <b>tài khoản phụ</b> (không dùng cửa sổ ẩn danh).</li>
+<li>Nên tham gia vài nhóm thuê trọ bằng tài khoản này để tool đọc được bài trong nhóm.</li>
+</ol>
+
+<h3 style="margin-top:22px">Bước 4 — Gửi phiên tới Tìm Trọ</h3>
+<ol class="steps">
+<li>Trên trang <b>Tìm Trọ</b> → mục “Quét từ đâu?” → bấm <b>Kết nối Facebook</b>. Cửa sổ hiện <b>Địa chỉ trang</b> và <b>Mã kết nối</b> (8 ký tự).</li>
+<li>Mở tiện ích (biểu tượng 🧩 → <b>Tìm Trọ – Kết nối Facebook</b>). Điền: <br>• <b>Địa chỉ trang</b>: đúng như trong cửa sổ (ví dụ <code>https://timtro.example.com</code>, không thêm dấu <code>/</code> hay đường dẫn).<br>• <b>Mã kết nối</b>: 8 ký tự.</li>
+<li>Bấm <b>Gửi phiên Facebook</b>. Trình duyệt hỏi quyền kết nối tới trang của bạn → bấm <b>Cho phép / Allow</b>.</li>
+<li>Thấy dòng xanh “Đã gửi phiên Facebook ✔” là được. Quay lại trang Tìm Trọ, bấm <b>Kiểm tra &amp; chẩn đoán</b>. Bạn sẽ thấy cả <b>ảnh chụp màn hình</b> Facebook như máy chủ nhìn thấy.</li>
+</ol>
+</div>
+
+<div class="card"><h2><span class="step">B</span> Cách 2 — không cài tiện ích: dán cookie bằng Cookie-Editor</h2>
+<ol class="steps">
+<li>Cài <b>Cookie-Editor</b> từ cửa hàng của trình duyệt (Chrome Web Store / Edge Add-ons / Firefox Add-ons).</li>
+<li>Mở <code>facebook.com</code> đã đăng nhập tài khoản phụ → bấm biểu tượng Cookie-Editor → <b>Export</b> → <b>JSON</b> (nội dung tự được sao chép).</li>
+<li>Trên Tìm Trọ → <b>Kết nối Facebook</b> → thẻ <b>Dán cookie JSON</b> → dán (<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>V</kbd>) → <b>Lưu</b> → <b>Kiểm tra &amp; chẩn đoán</b>.</li>
+</ol></div>
+
+<div class="card"><h2><span class="step">C</span> Gặp lỗi? Xem bảng này</h2>
+<table class="err">
+<tr><th style="width:36%">Thông báo / hiện tượng</th><th>Nguyên nhân &amp; cách xử lý</th></tr>
+<tr><td>“Manifest file is missing or unreadable” khi nạp tiện ích</td><td>Bạn chọn nhầm thư mục. Phải chọn thư mục có file <code>manifest.json</code> nằm <i>ngay bên trong</i> (đôi khi giải nén tạo thêm 1 thư mục lồng nhau — mở vào thư mục con). Linux Snap/Flatpak: xem cảnh báo ở Bước 1.</td></tr>
+<tr><td>Không thấy nút “Load unpacked”</td><td>Chưa bật <b>Developer mode</b> (công tắc góc trên phải; Edge: cột trái phía dưới).</td></tr>
+<tr><td>Tiện ích: “Chưa thấy đăng nhập Facebook trên Chrome này”</td><td>Bạn đăng nhập ở trình duyệt/hồ sơ khác, hoặc dùng cửa sổ ẩn danh, hoặc đã đăng xuất. Đăng nhập lại ở đúng hồ sơ đã cài tiện ích.</td></tr>
+<tr><td>Tiện ích: “Địa chỉ trang không hợp lệ”</td><td>Phải bắt đầu bằng <code>https://</code> hoặc <code>http://</code> (ví dụ <code>http://127.0.0.1:8000</code> nếu chạy trên máy bạn).</td></tr>
+<tr><td>“Mã kết nối không đúng”</td><td>Gõ lại đúng 8 ký tự (không có O/0, I/1 lẫn lộn — mã chỉ dùng chữ in hoa và số 2–9). Mở lại cửa sổ “Kết nối Facebook” để xem mã hiện tại. Nhập sai quá nhiều lần sẽ bị khóa 10 phút.</td></tr>
+<tr><td>“Failed to fetch” / không kết nối được</td><td>Địa chỉ trang sai hoặc máy chủ không truy cập được từ máy bạn; hoặc trang chạy HTTP trong khi bạn nhập HTTPS (hoặc ngược lại). Mở thử địa chỉ đó trong tab mới.</td></tr>
+<tr><td>Kiểm tra &amp; chẩn đoán: “Facebook đang đòi đăng nhập lại”</td><td>Facebook gắn phiên với thiết bị/IP; máy chủ có IP khác nơi bạn đăng nhập nên bị từ chối. Thử: đăng nhập lại và gửi lại ngay; đặt máy chủ ở Việt Nam; hoặc chạy Tìm Trọ trên chính máy của bạn (<code>chay_web.bat</code>).</td></tr>
+<tr><td>“Facebook yêu cầu xác minh (checkpoint)”</td><td>Mở tài khoản phụ trên điện thoại/máy tính và hoàn tất xác minh, đợi vài giờ, rồi gửi lại phiên.</td></tr>
+<tr><td>Kết nối được nhưng quét ra 0 bài</td><td>Bấm <b>Kiểm tra &amp; chẩn đoán</b> và xem ảnh chụp: nếu là trang đăng nhập/xác minh → xử lý như trên; nếu là trang trống → tài khoản chưa tham gia nhóm nào hoặc Facebook ẩn nội dung. Sau mỗi lượt quét, báo cáo cũng kèm ảnh chụp lúc quét.</td></tr>
+<tr><td>Tiện ích biến mất sau khi khởi động lại</td><td>Firefox: add-on tạm thời. Chrome/Edge/Brave: bạn đã xóa/di chuyển thư mục tiện ích — giải nén lại và nạp lại. Phiên đã gửi vẫn còn ở máy chủ.</td></tr>
+</table></div>
+
+<div class="card"><h2><span class="step">D</span> Quyền riêng tư &amp; gỡ bỏ</h2>
+<ul>
+<li>Tiện ích chỉ đọc cookie của <code>facebook.com</code> và chỉ gửi tới <b>địa chỉ trang bạn nhập</b>, khi bạn bấm nút. Không chạy nền, không theo dõi gì khác.</li>
+<li>Máy chủ lưu cookie <b>đã mã hóa</b>, tự xóa sau vài ngày; bạn xóa ngay bằng nút <b>Xóa phiên Facebook</b> trên trang Tìm Trọ.</li>
+<li>Gỡ tiện ích: mở trang quản lý tiện ích (<code>chrome://extensions</code> …) → <b>Remove</b>; rồi có thể xóa thư mục đã giải nén.</li>
+</ul></div>
+
+<p style="text-align:center"><a class="btn" href="/">← Quay lại Tìm Trọ</a></p>
+</main>
+<script src="/assets/config.js"></script>
+<script>
+(function(){
+  const B=((window.TIMTRO_CONFIG||{}).BACKEND_URL||"").replace(/\/$/,"");
+  if(B) document.querySelectorAll('a[href="/extension.zip"]').forEach(a=>{a.href=B+"/extension.zip"});
+  const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s));
+  function pick(group, key, attr){ all('#'+group+' button').forEach(b=>b.classList.toggle('on', b.dataset[attr]===key));
+    all('[id^="'+(group==='ostabs'?'os-':'br-')+'"]').forEach(p=>p.classList.toggle('on', p.id===(group==='ostabs'?'os-':'br-')+key)); }
+  const plat=(navigator.platform||'')+' '+(navigator.userAgent||'');
+  const osGuess=/Win/i.test(plat)?'windows':/Mac/i.test(plat)?'macos':'linux';
+  const hash=(location.hash||'').replace('#','');
+  pick('ostabs', ['windows','macos','linux'].includes(hash)?hash:osGuess, 'os');
+  pick('brtabs', /Firefox/i.test(plat)?'firefox':/Edg\//i.test(plat)?'edge':/OPR\//i.test(plat)?'opera':/coc_coc/i.test(plat)?'coccoc':'chrome', 'br');
+  all('#ostabs button').forEach(b=>b.addEventListener('click',()=>pick('ostabs',b.dataset.os,'os')));
+  all('#brtabs button').forEach(b=>b.addEventListener('click',()=>pick('brtabs',b.dataset.br,'br')));
+})();
+</script></body></html>
