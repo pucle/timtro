@@ -27,7 +27,7 @@
   <section class="panel" aria-label="Thiết lập tìm kiếm">
     <div class="intro">
       <h1>Tìm phòng trọ quanh trường của bạn</h1>
-      <p>Chọn nơi cần ở gần, đặt ngân sách. Tìm Trọ quét nhiều web và Facebook, lọc tin trùng rồi chọn ra những phòng phù hợp nhất.</p>
+      <p>Chọn nơi cần ở gần, đặt ngân sách. Tìm Trọ quét nhiều web tin đăng (không cần đăng nhập), lọc tin trùng rồi chọn ra những phòng phù hợp nhất. Bài Facebook là tuỳ chọn.</p>
       <div class="trust">
         <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Không cần tạo tài khoản</span>
         <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Không lưu mật khẩu</span>
@@ -43,6 +43,9 @@
         <input id="q" type="text" placeholder="Tên trường hoặc địa điểm" autocomplete="off" aria-label="Tìm địa điểm">
         <ul id="suggest" class="suggest" hidden></ul>
       </div>
+      <div class="quick"><span class="hint">Chọn nhanh trường (vị trí gần đúng, kéo ghim trên bản đồ để chỉnh):</span>
+        <div class="chips" id="quick"></div>
+        <button class="link linkbtn" id="geoloc" type="button">Dùng vị trí hiện tại của tôi</button></div>
       <div class="row">
         <label class="grow">Bán kính tìm: <b id="radlabel">2 km</b>
           <input id="radius" type="range" min="0.5" max="6" step="0.5" value="2"></label>
@@ -102,7 +105,16 @@
       <div id="sites" class="sites"></div>
       <details class="adv paste">
         <summary>Dán bài Facebook / tin bạn tự thấy (không cần đăng nhập)</summary>
-        <div class="hint">Mở bài trên Facebook như bình thường, chép nội dung (kèm link nếu có) rồi dán vào đây. Nhiều bài thì ngăn cách bằng một dòng <code>---</code> hoặc 2 dòng trống. Tool sẽ lọc giá, chấm điểm và gộp trùng cùng các nguồn khác.</div>
+        <div class="grab">
+          <b>Cách nhanh, không đăng nhập Facebook vào Tìm Trọ, không cài tiện ích:</b>
+          <ol>
+            <li>Kéo nút <a id="grablink" class="btn small ghost" href="#">Lấy bài Facebook</a> lên thanh dấu trang của trình duyệt (làm một lần).</li>
+            <li>Mở Facebook <u>bằng trình duyệt của bạn</u>, vào nhóm hoặc trang tìm kiếm cần xem, cuộn vài màn hình để bài hiện ra.</li>
+            <li>Bấm dấu trang đó: nó sao chép chữ và link của các bài đang hiện. Quay lại đây dán vào ô bên dưới.</li>
+          </ol>
+          <div class="hint">Mọi thứ chạy ngay trong trình duyệt của bạn; Tìm Trọ chỉ nhận phần chữ bạn dán. <button class="link linkbtn" id="grabcopy" type="button">Không dùng được dấu trang? Sao chép mã để dán vào Console (F12)</button> <span id="grabmsg"></span></div>
+        </div>
+        <div class="hint">Hoặc tự chép tay: mở bài trên Facebook như bình thường, chép nội dung (kèm link nếu có) rồi dán vào đây. Nhiều bài thì ngăn cách bằng một dòng <code>---</code> hoặc 2 dòng trống. Tool sẽ lọc giá, chấm điểm và gộp trùng cùng các nguồn khác.</div>
         <textarea id="pastetext" rows="6" placeholder="Cho thuê phòng 20m2 gần Bách Khoa, giá 2,5tr, LH 09xxxxxxxx&#10;https://www.facebook.com/groups/.../posts/...&#10;---&#10;(bài tiếp theo)"></textarea>
       </details>
       <details class="adv fbopt" id="fbbox">
@@ -175,6 +187,7 @@
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="fbtitle">
     <button class="x" id="fbclose" type="button" aria-label="Đóng">✕</button>
     <h2 id="fbtitle">Kết nối Facebook</h2>
+    <div class="warnbox" style="background:var(--ok-soft);color:var(--ok)"><b>Không muốn đưa phiên đăng nhập cho máy chủ?</b> Đóng hộp thoại này, dùng mục <b>"Dán bài Facebook"</b> với nút dấu trang <b>Lấy bài Facebook</b>: không cần đăng nhập vào Tìm Trọ, không cần tiện ích.</div>
     <div class="warnbox"><b>Dùng tài khoản phụ.</b> Công cụ tự động đọc Facebook có thể khiến tài khoản bị hạn chế hoặc yêu cầu xác minh. Chúng tôi <b>không nhận mật khẩu</b> — chỉ nhận phiên đăng nhập (cookie), lưu <b>đã mã hóa</b>, tự xóa sau vài ngày và bạn xóa được bất cứ lúc nào.</div>
     <div class="tabs"><button class="tab on" data-t="ext" type="button">Tiện ích trình duyệt</button><button class="tab" data-t="paste" type="button">Dán cookie JSON</button></div>
     <div id="tab-ext">

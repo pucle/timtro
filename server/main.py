@@ -127,7 +127,7 @@ def create_app(data_dir=None, ctx_builder=None, fetcher_factory=None, geo_resolv
             raise HTTPException(400, "Bán kính phải từ 0,3 đến 10 km.")
         adm = payload.get("admin") or None
         try:
-            info = jobs.resolve(lat, lon, radius, str(payload.get("name") or "khu vực đã chọn")[:80], adm)
+            info = jobs.resolve(lat, lon, radius, str(payload.get("name") or "khu vực đã chọn")[:80], adm, str(payload.get("hint_province") or "")[:60] or None)
         except Exception as e:  # noqa
             raise HTTPException(502, f"Không xác định được khu vực: {e}")
         return {"province": info["province"], "wards": info["wards"], "districts": info["districts"],

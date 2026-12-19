@@ -57,8 +57,8 @@ function drawCircle() {
   if (!circle) circle = L.circle([place.lat, place.lon], { radius: radius() * 1000, color: '#1f6feb', fillOpacity: .08 }).addTo(map);
   else { circle.setLatLng([place.lat, place.lon]); circle.setRadius(radius() * 1000); }
 }
-function setPlace(lat, lon, name, zoom) {
-  place = { lat: lat, lon: lon, name: name };
+function setPlace(lat, lon, name, zoom, prov) {
+  place = { lat: lat, lon: lon, name: name, prov: prov || '' };
   $('pin').hidden = false; $('pinname').textContent = name; $('pinsub').textContent = lat.toFixed(4) + ', ' + lon.toFixed(4) + ' · kéo ghim để chỉnh vị trí'; updateSummary();
   if (map) {
     if (!marker) {
@@ -80,6 +80,7 @@ async function resolveArea() {
   $('wardchips').innerHTML = '';
   try {
     const body = { lat: place.lat, lon: place.lon, radius: radius(), name: place.name };
+    if (place.prov) body.hint_province = place.prov;
     if (adminOverride) body.admin = adminOverride;
     const d = await api('/api/geo/resolve', { method: 'POST', body: body });
     allUnits = d.wards.map(w => w.name); units = allUnits.slice();
@@ -109,28 +110,207 @@ $('wardchips').addEventListener('click', e => {
 });
 $('radius').addEventListener('input', () => { $('radlabel').textContent = radius() + ' km'; drawCircle(); scheduleResolve(); });
 
-// gợi ý địa điểm
-$('q').addEventListener('input', () => {
-  clearTimeout(suggestTimer);
-  const q = $('q').value.trim();
-  if (q.length < 3) { $('suggest').hidden = true; return; }
-  suggestTimer = setTimeout(async () => {
-    try {
-      const d = await api('/api/geo/search?q=' + encodeURIComponent(q));
-      const ul = $('suggest');
-      ul.innerHTML = d.results.map((r, i) => '<li data-i="' + i + '">' + esc(r.name) + '<small>' + esc(r.display) + '</small></li>').join('') ||
-        '<li style="cursor:default">Không thấy kết quả. Thử gõ thêm tên thành phố, hoặc bấm trực tiếp lên bản đồ.</li>';
-      ul.hidden = false; ul._r = d.results;
-    } catch (e) { $('suggest').innerHTML = '<li style="cursor:default">' + esc(e.message) + '</li>'; $('suggest').hidden = false; }
-  }, 350);
+// ---- tìm địa điểm: máy chủ (có cache) -> Nominatim -> Photon gọi THẲNG từ trình duyệt (IP của bạn không bị chặn như IP máy chủ dùng chung)
+const VN_BBOX = '102.1,8.1,109.6,23.5';
+function provFromDisplay(display) {
+  const parts = String(display || '').split(',').map(x => x.trim()).filter(x => x && !/^\d+$/.test(x) && !/^Việt Nam$/i.test(x));
+  return parts.length > 1 ? parts[parts.length - 1] : '';
+}
+async function fetchJson(url, ms) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms || 9000);
+  try { const r = await fetch(url, { signal: ac.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); } finally { clearTimeout(t); }
+}
+const demoteProvince = list => list.sort((x, y) => (x.rank <= 12 ? 1 : 0) - (y.rank <= 12 ? 1 : 0));
+async function nominatimDirect(q) {
+  const d = await fetchJson('https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=vn&limit=10&accept-language=vi&q=' + encodeURIComponent(q));
+  return demoteProvince(d.map(r => ({ name: r.name || String(r.display_name).split(',')[0], display: r.display_name, lat: +r.lat, lon: +r.lon, rank: +r.place_rank || 30 }))).slice(0, 8);
+}
+async function photonDirect(q) {
+  const d = await fetchJson('https://photon.komoot.io/api/?limit=10&bbox=' + VN_BBOX + '&q=' + encodeURIComponent(q));
+  const RK = { country: 4, state: 8, county: 12, city: 16, district: 18, locality: 20, street: 26, house: 30 };
+  return demoteProvince((d.features || []).filter(f => f.geometry && (f.properties.countrycode || 'VN').toUpperCase() === 'VN').map(f => {
+    const p = f.properties, seen = {}, parts = [];
+    ['name', 'street', 'district', 'locality', 'city', 'county', 'state'].forEach(k => { const v = p[k]; if (v && !seen[v]) { seen[v] = 1; parts.push(v); } });
+    return { name: p.name || p.street || q, display: parts.join(', '), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], rank: ['amenity', 'tourism', 'leisure', 'building', 'shop', 'office'].indexOf(p.osm_key) >= 0 ? 30 : (RK[p.type] || 22) };
+  })).slice(0, 8);
+}
+async function searchPlaces(q) {
+  try { const d = await api('/api/geo/search?q=' + encodeURIComponent(q)); return d.results || []; } catch (e) { /* thử cách khác */ }
+  try { return await nominatimDirect(q); } catch (e) { /* thử cách khác */ }
+  return await photonDirect(q);
+}
+let searchSeq = 0, activeIdx = -1;
+function showSuggest(html, results) { const ul = $('suggest'); ul.innerHTML = html; ul._r = results || []; ul.hidden = false; activeIdx = -1; }
+async function doSearch() {
+  const q = $('q').value.trim(), seq = ++searchSeq;
+  if (q.length < 3) { $('suggest').hidden = true; $('q').parentNode.classList.remove('loading'); return; }
+  $('q').parentNode.classList.add('loading');
+  try {
+    const res = await searchPlaces(q);
+    if (seq !== searchSeq) return;
+    showSuggest(res.map((r, i) => '<li data-i="' + i + '">' + esc(r.name) + '<small>' + esc(r.display) + '</small></li>').join('') ||
+      '<li style="cursor:default">Không thấy kết quả. Thử gõ thêm tên thành phố, chọn trường ở mục "Chọn nhanh", hoặc bấm trực tiếp lên bản đồ.</li>', res);
+  } catch (e) {
+    if (seq !== searchSeq) return;
+    showSuggest('<li style="cursor:default">Không tìm được lúc này (dịch vụ bản đồ bận). Bạn có thể <span class="retry" id="retrysearch">thử lại</span>, chọn trường ở "Chọn nhanh", hoặc bấm lên bản đồ.</li>', []);
+  } finally { if (seq === searchSeq) $('q').parentNode.classList.remove('loading'); }
+}
+$('q').addEventListener('input', () => { clearTimeout(suggestTimer); suggestTimer = setTimeout(doSearch, 350); });
+$('q').addEventListener('keydown', e => {
+  const ul = $('suggest'), items = ul.querySelectorAll('li[data-i]');
+  if (!items.length || ul.hidden) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); activeIdx = (activeIdx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items.forEach((li, i) => li.classList.toggle('active', i === activeIdx));
+  } else if (e.key === 'Enter') { e.preventDefault(); pickSuggest(items[activeIdx >= 0 ? activeIdx : 0]); } else if (e.key === 'Escape') ul.hidden = true;
 });
-$('suggest').addEventListener('click', e => {
-  const li = e.target.closest('li[data-i]'); if (!li) return;
-  const r = $('suggest')._r[+li.dataset.i];
+function pickSuggest(li) {
+  if (!li) return;
+  const r = $('suggest')._r[+li.dataset.i]; if (!r) return;
   $('q').value = r.name; $('suggest').hidden = true;
-  setPlace(r.lat, r.lon, r.name, 15);
+  setPlace(r.lat, r.lon, r.name, 15, provFromDisplay(r.display));
+}
+$('suggest').addEventListener('click', e => {
+  if (e.target.id === 'retrysearch') { doSearch(); return; }
+  pickSuggest(e.target.closest('li[data-i]'));
 });
 document.addEventListener('click', e => { if (!e.target.closest('.searchbox')) $('suggest').hidden = true; });
+
+// ---- chọn nhanh trường (không cần mạng bản đồ) + vị trí hiện tại
+const PRESETS = [
+  ['ĐH Bách khoa Hà Nội', 21.0054, 105.8431, 'Hà Nội'], ['ĐH Kinh tế Quốc dân', 21.0001, 105.8433, 'Hà Nội'], ['ĐH Khoa học Tự nhiên (ĐHQGHN)', 20.9958, 105.8044, 'Hà Nội'],
+  ['ĐH Sư phạm Hà Nội', 21.0373, 105.7829, 'Hà Nội'], ['ĐH Thương mại', 21.0385, 105.7747, 'Hà Nội'], ['ĐH Y Hà Nội', 21.0033, 105.8305, 'Hà Nội'],
+  ['ĐH Bách khoa TP.HCM', 10.7726, 106.6600, 'Thành phố Hồ Chí Minh'], ['ĐH Khoa học Tự nhiên TP.HCM', 10.7627, 106.6826, 'Thành phố Hồ Chí Minh'],
+  ['ĐH Kinh tế TP.HCM (cơ sở A)', 10.7831, 106.6939, 'Thành phố Hồ Chí Minh'], ['ĐH Sư phạm TP.HCM', 10.7619, 106.6820, 'Thành phố Hồ Chí Minh'],
+  ['ĐH Tôn Đức Thắng', 10.7326, 106.6996, 'Thành phố Hồ Chí Minh'], ['ĐHQG TP.HCM (Thủ Đức)', 10.8700, 106.8030, 'Thành phố Hồ Chí Minh'],
+  ['ĐH Cần Thơ', 10.0296, 105.7705, 'Cần Thơ'], ['ĐH Bách khoa Đà Nẵng', 16.0738, 108.1498, 'Đà Nẵng'], ['ĐH Huế', 16.4637, 107.5909, 'Thừa Thiên Huế'],
+  ['ĐH Vinh', 18.6580, 105.6921, 'Nghệ An'], ['ĐH Nha Trang', 12.2686, 109.2046, 'Khánh Hòa']];
+function renderQuick() { $('quick').innerHTML = PRESETS.map((p, i) => '<span class="chip" data-i="' + i + '">' + esc(p[0]) + '</span>').join(''); }
+$('quick').addEventListener('click', e => {
+  const c = e.target.closest('.chip[data-i]'); if (!c) return;
+  const p = PRESETS[+c.dataset.i]; $('q').value = p[0]; $('suggest').hidden = true; setPlace(p[1], p[2], p[0], 15, p[3]);
+});
+$('geoloc').addEventListener('click', () => {
+  if (!navigator.geolocation) { $('placeinfo').textContent = 'Trình duyệt không hỗ trợ lấy vị trí.'; return; }
+  $('placeinfo').textContent = 'Đang lấy vị trí của bạn…';
+  navigator.geolocation.getCurrentPosition(pos => setPlace(pos.coords.latitude, pos.coords.longitude, 'Vị trí của tôi', 15),
+    () => { $('placeinfo').textContent = 'Không lấy được vị trí (bạn có thể đã từ chối quyền). Hãy chọn trường hoặc bấm lên bản đồ.'; }, { enableHighAccuracy: false, timeout: 10000 });
+});
+
+
+// ---- "Lấy bài Facebook": chạy TRONG trình duyệt của bạn trên trang Facebook (dấu trang hoặc Console). Không gửi gì đi đâu: chỉ sao chép chữ + link vào clipboard.
+function ttGrabFacebook() {
+  var TIME = /^(\d+\s*(giây|phút|giờ|ngày|tuần|tháng|năm|min|mins|hrs|hr|days|day|wk|s|m|h|d|w|y)(?![\p{L}\d])|vừa xong|hôm qua|hôm nay|thứ\s|chủ nhật|just now|yesterday)/iu;
+  var NOISE = /^(thích|bình luận|chia sẻ|gửi|phù hợp nhất|xem thêm|viết bình luận…?|trả lời|like|comment|share|reply|see more)$/i;
+  var pageGid = ((location.pathname.match(/\/groups\/([^\/]+)/) || [])[1]) || '';
+  function pathOf(href) { try { return new URL(href); } catch (e) { try { return new URL(href, 'https://www.facebook.com'); } catch (e2) { return null; } } }
+  function isPost(href) {
+    var u = pathOf(href); if (!u || !/(^|\.)facebook\.com$/.test(u.hostname)) return false;
+    var p = u.pathname.replace(/\/{2,}/g, '/');
+    if (/^\/(search|hashtag|watch|marketplace|events|help|policies|login|ads|reel)(\/|$)/i.test(p)) return false;
+    if (/^\/groups\/[^\/]+\/(posts|permalink)\/[\w-]{6,}/i.test(p)) return true;
+    if (/^\/(?!groups\/)[^\/]+\/posts\/[\w-]{6,}/i.test(p)) return true;
+    if (/^\/share\/[pv]\//i.test(p)) return true;
+    return /^\/(permalink|story)\.php$/.test(p) && !!u.searchParams.get('story_fbid');
+  }
+  function cleanPost(href) {
+    var u = pathOf(href), m;
+    if (!u) return '';
+    var p = u.pathname.replace(/\/{2,}/g, '/');
+    if ((m = p.match(/^(\/groups\/[^\/]+\/(?:posts|permalink)\/[\w-]{6,})/i)) || (m = p.match(/^(\/(?!groups\/)[^\/]+\/posts\/[\w-]{6,})/i)) || (m = p.match(/^(\/share\/[pv]\/[\w-]+)/i)))
+      return 'https://www.facebook.com' + m[1] + '/';
+    var sid = u.searchParams.get('story_fbid');
+    return sid ? 'https://www.facebook.com' + p + '?story_fbid=' + sid + (u.searchParams.get('id') ? '&id=' + u.searchParams.get('id') : '') : '';
+  }
+  function photoLink(href, gid) {
+    var u = pathOf(href); if (!u) return '';
+    var set = u.searchParams.get('set') || '', fb = u.searchParams.get('fbid') || '', m = set.match(/^(?:gm|pcb)\.(\d{6,})/);
+    if (m && gid) return 'https://www.facebook.com/groups/' + gid + '/posts/' + m[1] + '/';
+    return /^\d+$/.test(fb) ? 'https://www.facebook.com/photo/?fbid=' + fb : '';
+  }
+  var all = Array.prototype.slice.call(document.querySelectorAll('div[role="article"]'));
+  var arts = all.filter(function (a) { return !(a.parentElement && a.parentElement.closest('div[role="article"]')); });   // chỉ bài gốc, không lấy bình luận lồng
+  var out = [], seen = {};
+  arts.forEach(function (art) {
+    var anchors = Array.prototype.slice.call(art.querySelectorAll('a[href]')).filter(function (a) { var r = a.closest('div[role="article"]'); return !r || r === art; });
+    anchors.forEach(function (a) {      // Facebook chỉ gắn link thật vào mốc thời gian khi rê chuột
+      var t = (a.innerText || a.getAttribute('aria-label') || '').trim();
+      if (t && t.length <= 26 && TIME.test(t)) ['mouseover', 'mousemove', 'focus'].forEach(function (ev) { try { a.dispatchEvent(new MouseEvent(ev, { bubbles: true, cancelable: true, view: window })); } catch (e) { /* bỏ qua */ } });
+    });
+    var link = '';
+    anchors.some(function (a) { if (isPost(a.href) && !/[?&](reply_)?comment_id=/.test(a.href)) { link = cleanPost(a.href); return !!link; } return false; });
+    if (!link) {
+      var gaa = anchors.filter(function (a) { return /\/groups\/[^\/?#]+/.test(a.href); })[0];
+      var gid = ((gaa && gaa.href.match(/\/groups\/([^\/?#]+)/)) || [])[1] || pageGid;
+      anchors.some(function (a) { if (a.querySelector('img') && /\/photo/.test(a.href)) { link = photoLink(a.href, gid); return !!link; } return false; });
+    }
+    var msg = art.querySelector('[data-ad-rendering-role="story_message"], [data-ad-comet-preview="message"], [data-ad-preview="message"]');
+    var text = msg ? msg.innerText : '';
+    if (!text) { var cl = art.cloneNode(true); Array.prototype.forEach.call(cl.querySelectorAll('div[role="article"]'), function (n) { n.remove(); }); text = cl.textContent || ''; }
+    text = text.split(/\n+/).map(function (l) { return l.trim(); }).filter(function (l) { return l && !NOISE.test(l); }).join('\n').slice(0, 3000);
+    var key = text.replace(/\s+/g, ' ').slice(0, 80);
+    if (text.length < 20 || seen[key]) return;
+    seen[key] = 1; out.push(text + (link ? '\n' + link : ''));
+  });
+  var res = out.join('\n---\n');
+  window.__ttGrabbed = res;
+  function toast(msg) {
+    var d = document.createElement('div');
+    d.textContent = msg; d.style.cssText = 'position:fixed;z-index:2147483647;top:16px;right:16px;max-width:340px;background:#14202f;color:#fff;padding:12px 16px;border-radius:12px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.35)';
+    document.body.appendChild(d); setTimeout(function () { d.remove(); }, 7000);
+  }
+  function fallbackCopy() {
+    try { var ta = document.createElement('textarea'); ta.value = res; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); var ok = document.execCommand('copy'); ta.remove(); return ok; } catch (e) { return false; }
+  }
+  var done = function (ok) {
+    toast(!out.length ? 'Không thấy bài nào trên trang này. Hãy cuộn để bài hiện ra rồi bấm lại.' :
+      ok ? 'Đã sao chép ' + out.length + ' bài. Quay lại Tìm Trọ và dán vào ô "Dán bài Facebook".' : 'Tìm được ' + out.length + ' bài nhưng trình duyệt chặn sao chép. Mở Console (F12) và gõ copy(__ttGrabbed).');
+  };
+  if (!out.length) { done(false); return res; }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(res).then(function () { done(true); }, function () { done(fallbackCopy()); }); else done(fallbackCopy());
+  return res;
+}
+function grabSource() { return '(' + ttGrabFacebook.toString() + ')();'; }
+$('grablink').href = 'javascript:' + encodeURIComponent(grabSource());
+$('grablink').addEventListener('click', e => { e.preventDefault(); alert('Hãy KÉO nút này lên thanh dấu trang của trình duyệt, rồi bấm nó khi đang mở Facebook (không bấm tại trang này).'); });
+$('grabcopy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(grabSource()); $('grabmsg').textContent = ' Đã sao chép mã. Mở Facebook, nhấn F12 → Console, dán mã rồi Enter.'; }
+  catch (e) { $('grabmsg').textContent = ' Trình duyệt chặn sao chép tự động.'; }
+});
+
+// ---- nhớ cài đặt (không lưu bài dán, không lưu Facebook): mở lại là có sẵn
+const LS_KEY = 'timtro.form.v1', SAVE_IDS = ['pmin', 'pmax', 'maxbai', 'maxbai_c', 'kw', 'age', 'mins', 'radius'], SAVE_CHECKS = ['cmt', 'img', 'seek'];
+let saveTimer = null;
+function saveState() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      const st = { ids: {}, checks: {}, prefs: prefs, place: place && { lat: place.lat, lon: place.lon, name: place.name, prov: place.prov },
+        mode: (document.querySelector('input[name=mode]:checked') || {}).value, loai: Array.from(document.querySelectorAll('#loaihinh input')).map(x => [x.value, x.checked]),
+        sites: Array.from(document.querySelectorAll('#sites input')).map(x => [x.dataset.s, x.checked]) };
+      SAVE_IDS.forEach(id => { st.ids[id] = $(id).value; }); SAVE_CHECKS.forEach(id => { st.checks[id] = $(id).checked; });
+      localStorage.setItem(LS_KEY, JSON.stringify(st));
+    } catch (e) { /* bộ nhớ trình duyệt bị chặn: bỏ qua */ }
+  }, 300);
+}
+function restoreState() {
+  let st; try { st = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e) { st = null; }
+  if (!st) return;
+  try {
+    Object.keys(st.ids || {}).forEach(id => { if ($(id)) $(id).value = st.ids[id]; });
+    if ($('maxbai').value === 'custom') $('maxbai_c').style.display = '';
+    Object.keys(st.checks || {}).forEach(id => { if ($(id)) $(id).checked = st.checks[id]; });
+    $('radlabel').textContent = radius() + ' km';
+    if (st.mode) { const m = document.querySelector('input[name=mode][value="' + st.mode + '"]'); if (m) m.checked = true; }
+    (st.loai || []).forEach(([v, on]) => { const i = document.querySelector('#loaihinh input[value="' + v + '"]'); if (i) { i.checked = on; i.parentNode.classList.toggle('on', on); } });
+    (st.sites || []).forEach(([s, on]) => { const i = document.querySelector('#sites input[data-s="' + s + '"]'); if (i) i.checked = on; });
+    prefs = st.prefs || {}; renderPrefs(false);
+    if (st.place && st.place.lat) { $('q').value = st.place.name; setPlace(st.place.lat, st.place.lon, st.place.name, 15, st.place.prov); }
+  } catch (e) { /* dữ liệu cũ không hợp: bỏ qua */ }
+}
+$('view-form').addEventListener('input', saveState);
+$('view-form').addEventListener('change', saveState);
+$('view-form').addEventListener('click', saveState);
 
 // ------------------------------------------------------------------ form
 const PREFS = [['khep_kin', 'Khép kín (WC riêng)'], ['dieu_hoa', 'Điều hòa'], ['nong_lanh', 'Nóng lạnh'], ['khong_chung_chu', 'Không chung chủ'],
@@ -195,12 +375,13 @@ $('start').addEventListener('click', async () => {
     const d = await api('/api/jobs', { method: 'POST', body: collect() });
     startRun(d.id);
   } catch (e) { err.textContent = e.message; err.hidden = false; }
-  $('start').disabled = false;
+  updateSummary();
 });
 
 function updateSummary() {
   const f = n => String(n).replace('.', ',');
   $('sumplace').textContent = place ? place.name + ' · ' + radius() + ' km' : 'Chưa chọn vị trí';
+  $('start').disabled = !place; $('start').textContent = place ? 'Bắt đầu tìm' : 'Chọn vị trí để bắt đầu';
   $('sumprice').textContent = f($('pmin').value || '?') + '–' + f($('pmax').value || '?') + ' triệu';
   const src = Array.from(document.querySelectorAll('#sites input:checked')).map(x => x.dataset.s);
   if ($('fbon').checked) src.push('Facebook');
@@ -339,11 +520,11 @@ async function init() {
     await health();
     CFG = await api('/api/config');
     if (CFG.need_code) { $('unlock').hidden = false; return; }
-    renderSites(); renderPrefs(false); initMap(); $('guidelink').href = guideHref(); $('guidenav').href = guideHref(); updateSummary();
+    renderSites(); renderPrefs(false); renderQuick(); initMap(); restoreState(); $('guidelink').href = guideHref(); $('guidenav').href = guideHref(); updateSummary();
     await refreshMe();
     if (ME.active_job) startRun(ME.active_job);
   } catch (e) { $('mapnote').textContent = 'Lỗi tải ứng dụng: ' + e.message; }
 }
-window.__timtro = { setPlace: setPlace, get state() { return { place: place, units: units, jid: jid }; } };
+window.__timtro = { grab: ttGrabFacebook, setPlace: setPlace, get state() { return { place: place, units: units, jid: jid }; } };
 init();
 })();
