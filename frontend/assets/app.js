@@ -5,6 +5,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp
 const CONF = window.TIMTRO_CONFIG || {};
 const API = String(CONF.API_BASE || '').replace(/\/$/, '');
 const BACKEND = String(CONF.BACKEND_URL || '').replace(/\/$/, '') || location.origin;   // nơi chứa báo cáo / tiện ích
+const NOT_LINKED = 'Giao diện chưa nối được tới backend (HTTP 404). Trên Vercel hãy đặt biến BACKEND_URL = địa chỉ Render rồi Redeploy (xem DEPLOY.md).';
 let CFG = null, ME = null, map = null, marker = null, circle = null;
 let place = null, units = [], allUnits = [], prefs = {}, jid = null, next = 0, pollTimer = null, resolveTimer = null, suggestTimer = null;
 
@@ -14,6 +15,7 @@ async function api(path, opts) {
   if (opts.body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
   let r;
   try { r = await fetch(API + path, init); } catch (e) { throw new Error('Không kết nối được máy chủ. Hãy kiểm tra mạng hoặc thử lại sau ít phút.'); }
+  if (r.status === 404 && path.indexOf('/api/') === 0 && !API) throw new Error(NOT_LINKED);
   let data = null;
   try { data = await r.json(); } catch (e) { data = null; }
   if (r.status === 401 && data && data.detail && data.detail.need_code) { $('unlock').hidden = false; throw new Error('Cần mã truy cập'); }
@@ -504,12 +506,17 @@ $('unlockbtn').addEventListener('click', async () => {
 
 // ------------------------------------------------------------------ khởi động
 async function health() {
-  const el = $('srv'); let slow = setTimeout(() => { $('wake').hidden = false; }, 2500);
+  const el = $('srv'), wake = $('wake'); let slow = setTimeout(() => { wake.hidden = false; }, 2500);
   for (let i = 0; i < 40; i++) {
     try {
       const r = await fetch(API + '/api/health', { cache: 'no-store' });
-      if (r.ok) { clearTimeout(slow); $('wake').hidden = true; el.textContent = 'Máy chủ sẵn sàng'; el.className = 'srv up'; return true; }
-    } catch (e) { /* máy chủ đang khởi động */ }
+      if (r.ok) { clearTimeout(slow); wake.hidden = true; el.textContent = 'Máy chủ sẵn sàng'; el.className = 'srv up'; return true; }
+      if (r.status === 404 || (r.status === 503 && (r.headers.get('content-type') || '').indexOf('json') >= 0)) {      // lỗi cấu hình, không phải đang khởi động
+        let msg = NOT_LINKED; try { const j = await r.json(); if (j.detail) msg = j.detail; } catch (e) { /* giữ thông báo mặc định */ }
+        clearTimeout(slow); wake.hidden = false; wake.textContent = msg; wake.style.background = 'var(--bad-soft)'; wake.style.color = 'var(--bad)';
+        el.textContent = 'Chưa nối backend'; el.className = 'srv down'; return false;
+      }
+    } catch (e) { /* máy chủ đang khởi động hoặc mạng chập chờn */ }
     el.textContent = 'Đang khởi động…'; el.className = 'srv';
     await new Promise(r => setTimeout(r, 3000));
   }

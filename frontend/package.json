@@ -1,0 +1,6 @@
+{
+  "name": "timtro-frontend",
+  "private": true,
+  "description": "Giao diện Tìm Trọ (file tĩnh) + middleware chuyển tiếp /api, /r, /extension.zip sang backend theo biến môi trường BACKEND_URL",
+  "dependencies": { "@vercel/edge": "^1.1.0" }
+}
