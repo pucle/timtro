@@ -25,18 +25,15 @@ Báo cáo / PDF / tiện ích: mở thẳng từ địa chỉ Render (BACKEND_UR
 > **Muốn quét Facebook và PDF giống báo cáo HTML (trả phí, cần thẻ):** đổi tên `render.paid.yaml` thành `render.yaml`.
 > **Gói và chi phí (kiểm tra lại trên trang giá của Render):** quét Facebook mở Chromium, nên khuyên dùng gói 2 GB RAM (Standard, khoảng 25 USD/tháng) và ổ đĩa bền (khoảng 0,25 USD/GB/tháng). Gói Free tự "ngủ" sau 15 phút không dùng (lần mở đầu mất ~1 phút) và **không gắn được ổ đĩa**, nên mất phiên/báo cáo mỗi lần khởi động lại; chỉ nên dùng để thử, tắt nguồn Facebook.
 
-## 2. Nối frontend với backend
-Sửa 2 file trong `frontend/`, rồi commit & push:
+## 2. Frontend trên Vercel (không phải sửa file nào)
+1. Vercel → **Add New → Project** → chọn repo. **Root Directory: `frontend`**, Framework Preset: **Other**, để trống Build/Output.
+2. **Settings → Environment Variables:** thêm `BACKEND_URL` = `https://<tên-dịch-vụ>.onrender.com` (địa chỉ Render, không có `/api` ở cuối), áp dụng cho Production.
+3. **Deployments → Redeploy** (biến môi trường chỉ có hiệu lực sau khi deploy lại).
+4. Mở `https://<dự-án>.vercel.app`: góc trên phải hiện **Máy chủ sẵn sàng** là thông.
 
-| File | Sửa |
-|---|---|
-| `vercel.json` | thay `https://TEN-DICH-VU-CUA-BAN.onrender.com` bằng **BACKEND** |
-| `assets/config.js` | đặt `BACKEND_URL: "https://<tên-dịch-vụ>.onrender.com"` (giữ `API_BASE: ""`) |
+Cách này dùng `frontend/middleware.js` chuyển tiếp `/api`, `/r` (báo cáo) và `/extension.zip` sang Render theo biến `BACKEND_URL`. Cập nhật code về sau (ghi đè cả thư mục `frontend/`) **không làm mất cấu hình**, vì cấu hình nằm ở Vercel chứ không nằm trong file.
 
-## 3. Frontend trên Vercel
-1. Vercel → **Add New → Project** → chọn repo.
-2. **Root Directory: `frontend`**, Framework Preset: **Other**, để trống Build/Output (file tĩnh).
-3. Deploy → mở `https://<dự-án>.vercel.app`. Góc trên phải hiện **Máy chủ sẵn sàng** là thông.
+**Nếu thấy "Chưa nối backend" / 404 / 503:** biến `BACKEND_URL` chưa đặt, sai địa chỉ, hoặc chưa Redeploy. Kiểm tra bằng cách mở trực tiếp `https://<tên-dịch-vụ>.onrender.com/api/health` (phải thấy `{"ok":true}`; gói Free có thể mất ~1 phút để thức dậy).
 
 ## 4. Kiểm tra nhanh
 - Gõ "Bách khoa Hà Nội" → chọn kết quả → hiện phường/xã → **Bắt đầu tìm** (tắt Facebook để thử trước).
