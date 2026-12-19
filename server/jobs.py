@@ -1,6 +1,7 @@
 """Quản lý lượt quét chạy nền (mỗi lượt 1 luồng), trạng thái cho giao diện, xuất báo cáo, dọn dẹp."""
 import contextlib
 import json
+import os
 import re
 import secrets
 import shutil
@@ -30,7 +31,47 @@ Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
 window.chrome = window.chrome || {runtime: {}};
 Object.defineProperty(navigator, 'languages', {get: () => ['vi-VN', 'vi', 'en-US', 'en']});
 """
-BROWSER_ARGS = ["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled", "--lang=vi-VN"]
+BROWSER_ARGS = ["--no-sandbox", "--disable-dev-shm-usage", "--disable-blink-features=AutomationControlled", "--lang=vi-VN",
+                "--disable-gpu", "--disable-extensions", "--mute-audio"]
+FB_HOME = os.environ.get("TIMTRO_FB_HOME", "https://www.facebook.com/")
+FB_NAV_MS = int(os.environ.get("TIMTRO_FB_NAV_MS", "60000"))          # chờ Facebook phản hồi tối đa (máy chủ yếu/IP trung tâm dữ liệu thường chậm)
+
+
+def _block_heavy(route):
+    """Không tải media/font khi mở Facebook: nhanh hơn nhiều trên máy chủ yếu, không ảnh hưởng chữ/bài viết."""
+    try:
+        if route.request.resource_type in ("media", "font"):
+            route.abort()
+        else:
+            route.continue_()
+    except Exception:
+        pass
+
+
+def net_probe(url, timeout=10):
+    """Máy chủ có tới được Facebook không (không dùng trình duyệt)? -> (mô tả ngắn, ok)"""
+    import httpx
+    t0 = time.time()
+    try:
+        r = httpx.get(url, timeout=timeout, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"})
+        return f"HTTP {r.status_code} sau {time.time() - t0:.1f}s", True
+    except Exception as e:  # noqa
+        return f"{type(e).__name__} sau {time.time() - t0:.1f}s", False
+
+
+def open_fb_home(page, url=None, nav_ms=None):
+    """Mở Facebook kiên nhẫn: chờ phản hồi đầu (commit) rồi cho DOM thêm thời gian, không coi 'chưa load xong' là lỗi. -> (ok, lỗi, giây)"""
+    url, nav_ms = url or FB_HOME, nav_ms or FB_NAV_MS
+    t0 = time.time()
+    try:
+        page.goto(url, wait_until="commit", timeout=nav_ms)
+    except Exception as e:  # noqa
+        return False, f"{type(e).__name__}", time.time() - t0
+    try:
+        page.wait_for_load_state("domcontentloaded", timeout=max(10000, nav_ms // 2))
+    except Exception:
+        pass            # trang đã bắt đầu trả về; đọc trạng thái với những gì đã có
+    return True, "", time.time() - t0
 
 
 def make_ctx_factory(cookies, ua=""):
@@ -51,6 +92,8 @@ def make_ctx_factory(cookies, ua=""):
                                               viewport={"width": 1366, "height": 900},
                                               extra_http_headers={"Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.6,en;q=0.5"})
                     ctx.add_init_script(STEALTH)
+                    ctx.set_default_navigation_timeout(FB_NAV_MS)
+                    ctx.route("**/*", _block_heavy)
                     ctx.add_cookies(cookies)
                     yield ctx
                 finally:
@@ -126,16 +169,18 @@ class JobManager:
 
     # ---- khu vực
     @staticmethod
-    def _default_geo(lat, lon, radius, name, admin=None):
-        rev = geo_provider.reverse(lat, lon)
+    def _default_geo(lat, lon, radius, name, admin=None, hint=None):
+        rev = geo_provider.reverse(lat, lon) or {}
+        if hint and not rev.get("province"):            # dịch vụ bản đồ không tra được: dùng tỉnh/thành mà giao diện đã biết (từ kết quả tìm kiếm/trường chọn nhanh)
+            rev = dict(rev, province=hint)
         return diadiem.resolve_area(lat, lon, radius, name, rev=rev, admin=admin)
 
-    def resolve(self, lat, lon, radius, name, admin=None):
-        key = (round(lat, 4), round(lon, 4), round(radius, 1), name, json.dumps(admin, sort_keys=True, ensure_ascii=False) if admin else "")
+    def resolve(self, lat, lon, radius, name, admin=None, hint=None):
+        key = (round(lat, 4), round(lon, 4), round(radius, 1), name, json.dumps(admin, sort_keys=True, ensure_ascii=False) if admin else "", hint or "")
         hit = self._geo_cache.get(key)
         if hit and time.time() - hit[0] < 1800:
             return hit[1]
-        info = self.geo_resolver(lat, lon, radius, name, admin)
+        info = self.geo_resolver(lat, lon, radius, name, admin, hint) if self.geo_resolver == self._default_geo else self.geo_resolver(lat, lon, radius, name, admin)
         self._geo_cache[key] = (time.time(), info)
         if len(self._geo_cache) > 200:
             self._geo_cache.pop(next(iter(self._geo_cache)))
@@ -260,7 +305,14 @@ class JobManager:
         try:
             with ctx_factory() as ctx:
                 page = ctx.new_page()
-                page.goto("https://www.facebook.com/", wait_until="domcontentloaded")
+                opened, err, secs = open_fb_home(page)
+                if not opened:
+                    net, net_ok = net_probe(FB_HOME)
+                    why = ("Máy chủ tới được Facebook (" + net + ") nhưng trình duyệt trên máy chủ mở quá chậm — thường do máy chủ yếu (gói Free 512 MB) "
+                           "hoặc Facebook làm chậm IP trung tâm dữ liệu. Phiên của bạn chưa bị đánh giá là lỗi."
+                           if net_ok else "Máy chủ không tới được Facebook (" + net + ") — mạng của máy chủ đang chặn hoặc quá chậm.")
+                    return {"ok": False, "code": "timeout", "message": f"Facebook không phản hồi trong {int(secs)} giây. {why}",
+                            "detail": "Gợi ý: dùng gói máy chủ mạnh hơn (≥2 GB RAM) hoặc chạy tool ngay trên máy bạn; hoặc bỏ qua Facebook, vẫn quét được các web tin đăng và ô dán bài."}
                 time.sleep(2.5)
                 if core.is_login_page(page) or "checkpoint" in page.url:
                     st = core.fb_state(page)

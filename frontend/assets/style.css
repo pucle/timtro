@@ -140,3 +140,10 @@ code,kbd{background:var(--surface-2);border:1px solid var(--line);padding:1px 7p
 
 .adv.paste,.adv.fbopt{border:1px solid var(--line);border-radius:var(--r-md);padding:10px 14px;margin-top:10px;background:var(--surface-2)}
 .adv.paste[open] textarea{margin-top:8px}.fbopt .top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0}
+
+.searchbox.loading::after{content:"";position:absolute;right:14px;top:50%;width:16px;height:16px;margin-top:-8px;border:2px solid var(--line);border-top-color:var(--pri);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.suggest li.active{background:var(--pri-soft)}
+.quick{margin-top:10px}.quick .chips{margin:6px 0}.linkbtn{background:none;border:0;padding:0;font:inherit;font-size:13px;cursor:pointer;text-decoration:underline}
+.grab{margin:10px 0;padding:10px 12px;border-radius:var(--r-md);background:var(--pri-soft)}.grab ol{margin:6px 0 4px 18px;padding:0}.grab li{margin:4px 0}
+.retry{color:var(--pri);cursor:pointer;text-decoration:underline}

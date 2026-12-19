@@ -6,6 +6,8 @@ Nhà cung cấp (đặt biến môi trường MAP_PROVIDER):
              -> đặt NOMINATIM_EMAIL; triển khai nhiều người dùng nên tự dựng Nominatim và đặt NOMINATIM_URL, hoặc dùng goong/google)
   goong     (GOONG_API_KEY — dữ liệu Việt Nam, gợi ý địa chỉ tiếng Việt tốt)
   google    (GOOGLE_MAPS_KEY — Geocoding API)
+Dự phòng TỰ ĐỘNG: khi Nominatim công cộng từ chối máy chủ (hay gặp trên máy chủ dùng chung IP như Render: lỗi lạ kiểu "629"), tool chuyển sang
+Photon (photon.komoot.io, dữ liệu OpenStreetMap, không cần key; đổi bằng PHOTON_URL) và tạm bỏ qua Nominatim 5 phút.
 Ô gợi ý/vẽ bản đồ chạy ở trình duyệt (Leaflet), khóa API chỉ nằm ở máy chủ, không lộ ra trang web.
 Đổi nền bản đồ bằng MAP_TILE_URL + MAP_ATTRIBUTION (ví dụ MapTiler/Mapbox/Goong tiles).
 """
@@ -16,6 +18,7 @@ import time
 import httpx
 
 TTL = 24 * 3600
+_nom_down = [0.0]          # thời điểm (time.time) mà Nominatim được thử lại sau khi bị từ chối
 _cache, _lock, _last = {}, threading.Lock(), [0.0]
 
 
@@ -30,6 +33,49 @@ def cfg():
             "nominatim": os.environ.get("NOMINATIM_URL", "https://nominatim.openstreetmap.org").rstrip("/"),
             "email": os.environ.get("NOMINATIM_EMAIL", ""),
             "goong_key": os.environ.get("GOONG_API_KEY", ""), "google_key": os.environ.get("GOOGLE_MAPS_KEY", "")}
+
+
+def photon_url():
+    return os.environ.get("PHOTON_URL", "https://photon.komoot.io").rstrip("/")
+
+
+_PH_RANK = {"country": 4, "state": 8, "county": 12, "city": 16, "district": 18, "locality": 20, "street": 26, "house": 30}
+
+
+def _photon_display(p):
+    parts, seen = [], set()
+    for k in ("name", "street", "district", "locality", "city", "county", "state"):
+        v = (p.get(k) or "").strip()
+        if v and v not in seen:
+            seen.add(v)
+            parts.append(v)
+    return ", ".join(parts)
+
+
+def _photon_search(q, limit, client=None):
+    d = _get(photon_url() + "/api/", {"q": q, "limit": max(limit * 2, 10), "bbox": "102.1,8.1,109.6,23.5"}, client=client)
+    out = []
+    for f in d.get("features") or []:
+        pr, co = f.get("properties") or {}, (f.get("geometry") or {}).get("coordinates") or []
+        if len(co) < 2 or (pr.get("countrycode") or "VN").upper() != "VN":
+            continue
+        rank = 30 if pr.get("osm_key") in ("amenity", "tourism", "leisure", "building", "shop", "office") else _PH_RANK.get(pr.get("type"), 22)
+        out.append({"name": pr.get("name") or pr.get("street") or q, "display": _photon_display(pr), "lat": float(co[1]), "lon": float(co[0]),
+                    "type": pr.get("osm_value", ""), "rank": rank})
+    out.sort(key=lambda x: 1 if x["rank"] <= 12 else 0)      # tỉnh/thành xuống cuối (xem search())
+    return out[:limit]
+
+
+def _photon_reverse(lat, lon, client=None):
+    d = _get(photon_url() + "/reverse", {"lat": round(lat, 5), "lon": round(lon, 5), "limit": 1}, client=client)
+    fs = d.get("features") or []
+    if not fs:
+        return {}
+    pr = fs[0].get("properties") or {}
+    province = pr.get("state") or pr.get("city") or ""
+    district = pr.get("county") or (pr.get("city") if pr.get("city") != province else "") or ""
+    ward = pr.get("district") or pr.get("locality") or ""
+    return {"province": province, "district": district, "ward": ward, "display": _photon_display(pr)}
 
 
 def tiles():
@@ -97,8 +143,17 @@ def search(q, limit=6, client=None):
         return [{"name": (r.get("address_components") or [{}])[0].get("long_name", q), "display": r.get("formatted_address", ""),
                  "lat": float(r["geometry"]["location"]["lat"]), "lon": float(r["geometry"]["location"]["lng"]), "type": "place"}
                 for r in (d.get("results") or [])[:limit]]
-    res = _get(c["nominatim"] + "/search", {"q": q, "format": "jsonv2", "limit": max(limit * 2, 10), "countrycodes": "vn",
-                                            "addressdetails": 0, "accept-language": "vi"}, throttle=True, client=client)
+    if time.time() < _nom_down[0]:
+        return _photon_search(q, limit, client)
+    try:
+        res = _get(c["nominatim"] + "/search", {"q": q, "format": "jsonv2", "limit": max(limit * 2, 10), "countrycodes": "vn",
+                                                "addressdetails": 0, "accept-language": "vi"}, throttle=True, client=client)
+    except GeoError as e1:
+        _nom_down[0] = time.time() + 300
+        try:
+            return _photon_search(q, limit, client)
+        except GeoError as e2:
+            raise GeoError(f"Cả OpenStreetMap Nominatim và Photon đều không phản hồi ({str(e1)[-70:]} / {str(e2)[-50:]}). Hãy thử lại sau ít phút.")
     out = [{"name": (r.get("name") or r.get("display_name", "").split(",")[0]), "display": r.get("display_name", ""),
             "lat": float(r["lat"]), "lon": float(r["lon"]), "type": r.get("type", ""), "rank": int(r.get("place_rank") or 30)} for r in res]
     # Ranh giới tỉnh/thành (place_rank <= 12) xuống cuối: gõ "Phú Thọ" thường là muốn phường/khu vực ở TP.HCM, không phải tỉnh Phú Thọ.
@@ -123,11 +178,20 @@ def _parse_display(display):
 def reverse(lat, lon, client=None):
     """Tỉnh/thành, quận/huyện, phường/xã tại 1 toạ độ (Nominatim). Lỗi mạng -> dict rỗng (không làm hỏng luồng)."""
     c = cfg()
+    if time.time() < _nom_down[0]:
+        try:
+            return _photon_reverse(lat, lon, client)
+        except GeoError:
+            return {}
     try:
         r = _get(c["nominatim"] + "/reverse", {"lat": round(lat, 5), "lon": round(lon, 5), "format": "jsonv2", "zoom": 18,
                                                 "addressdetails": 1, "accept-language": "vi"}, throttle=True, client=client)
     except GeoError:
-        return {}
+        _nom_down[0] = time.time() + 300
+        try:
+            return _photon_reverse(lat, lon, client)
+        except GeoError:
+            return {}
     a = r.get("address") or {}
     dw, dd, dp = _parse_display(r.get("display_name", ""))
     province = a.get("state") or a.get("province") or a.get("city") or dp
