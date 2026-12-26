@@ -482,14 +482,14 @@ document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () =>
   $('tab-ext').hidden = t.dataset.t !== 'ext'; $('tab-paste').hidden = t.dataset.t !== 'paste';
 }));
 async function refreshMe() { ME = await api('/api/me'); fbPill(); return ME; }
-$('cookiesave').addEventListener('click', async () => {
+if ($('cookiesave')) $('cookiesave').addEventListener('click', async () => {
   try {
     const cookies = JSON.parse($('cookietext').value);
     await api('/api/fb/cookies', { method: 'POST', body: { cookies: cookies, ua: navigator.userAgent } });
     $('cookietext').value = ''; await refreshMe(); $('fbmsg').textContent = 'Đã lưu phiên Facebook (mã hóa). Bấm “Kiểm tra kết nối” để chắc chắn.';
   } catch (e) { $('fbmsg').textContent = 'Lỗi: ' + (e instanceof SyntaxError ? 'nội dung không phải JSON hợp lệ.' : e.message); }
 });
-$('fbcheck').addEventListener('click', async () => {
+if ($('fbcheck')) $('fbcheck').addEventListener('click', async () => {
   $('fbmsg').textContent = 'Đang kiểm tra: mở Facebook bằng phiên đã lưu và thử tìm bài (có thể mất ~30 giây)…'; $('fbshot').hidden = true;
   try {
     const r = await api('/api/fb/check', { method: 'POST', body: {} });
@@ -498,7 +498,7 @@ $('fbcheck').addEventListener('click', async () => {
     await refreshMe();
   } catch (e) { $('fbmsg').textContent = 'Lỗi: ' + e.message; }
 });
-$('fbdel').addEventListener('click', async () => {
+if ($('fbdel')) $('fbdel').addEventListener('click', async () => {
   try { await api('/api/fb', { method: 'DELETE' }); await refreshMe(); $('fbon').checked = false; $('fbmsg').textContent = 'Đã xóa phiên Facebook khỏi máy chủ.'; }
   catch (e) { $('fbmsg').textContent = 'Lỗi: ' + e.message; }
 });
