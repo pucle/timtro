@@ -565,6 +565,18 @@ async function init() {
     CFG = await api('/api/config');
     if (CFG.need_code) { $('unlock').hidden = false; return; }
     renderSites(); restoreState(); applyFeatureFlags(); updateSummary();
+    try {
+      const rdy = await api('/api/ready');
+      const cb = (rdy && rdy.sources_cb) || {};
+      const blocked = Object.keys(cb).filter(h => cb[h] && cb[h].open);
+      const bw = $('blockedwarn');
+      if (bw && blocked.length) {
+        bw.textContent = 'Nguồn đang tạm bị chặn từ máy chủ: ' + blocked.join(', ') + '. Bạn vẫn quét được các nguồn còn lại hoặc dùng ô Dán bài ở mục Đã lưu (không cần máy chủ).';
+        bw.hidden = false;
+      } else if (bw) {
+        bw.hidden = true;
+      }
+    } catch (e) { /* không bắt buộc */ }
     await refreshMe();
     if (ME.active_job) startRun(ME.active_job);
   } catch (e) { $('mapnote').textContent = 'Máy chủ chưa sẵn sàng: ' + e.message; }
