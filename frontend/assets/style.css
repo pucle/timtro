@@ -17,8 +17,10 @@ a{color:var(--pri)}
 :focus-visible{outline:3px solid var(--pri);outline-offset:2px;border-radius:6px}
 .wrap{max-width:1000px;margin:0 auto;padding:0 20px}
 /* ---------- thanh trên ---------- */
-.nav{position:sticky;top:0;z-index:2000;height:var(--nav);background:var(--ink);color:#fff;display:flex;align-items:center}
-@media (prefers-color-scheme:dark){.nav{background:#0a0f16;border-bottom:1px solid var(--line)}}
+.nav{position:sticky;top:0;z-index:2000;height:var(--nav);background:#14202f;color:#fff;display:flex;align-items:center}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .nav{background:#0a0f16;border-bottom:1px solid var(--line)}}
+:root[data-theme="dark"] .nav{background:#0a0f16;border-bottom:1px solid var(--line)}
+:root[data-theme="dark"] .hero{background:#0a0f16}
 .nav .in{width:100%;max-width:1600px;margin:0 auto;padding:0 20px;display:flex;align-items:center;gap:16px}
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;letter-spacing:-.2px;color:#fff;text-decoration:none}
 .logo i{width:32px;height:32px;border-radius:9px;background:var(--pri);display:grid;place-items:center}
