@@ -4,6 +4,7 @@ Phân tích tin sau khi cào: trích thuộc tính (diện tích, điện/nướ
 Mọi "cảnh báo" và "điểm" chỉ là GỢI Ý dựa trên chữ trong tin — không phải kết luận về chủ trọ hay phòng.
 """
 import difflib
+import math
 import re
 import statistics
 from collections import Counter
@@ -12,12 +13,13 @@ from nhatro_scraper import extract_phones, norm, parse_age_days
 
 FLAGS = {   # khóa: (nhãn hiển thị, regex trên chữ đã bỏ dấu)
     "khep_kin": ("Khép kín", r"khep kin|vskk|wc rieng|ve sinh rieng|nvs rieng|vs rieng|nha ve sinh rieng|ve sinh khep"),
-    "dieu_hoa": ("Điều hòa", r"dieu hoa|may lanh|dieu hoa"),
+    "dieu_hoa": ("Điều hòa", r"dieu hoa|may lanh"),
     "nong_lanh": ("Nóng lạnh", r"nong lanh|binh nuoc nong|nuoc nong"),
     "khong_chung_chu": ("Không chung chủ", r"(?<![a-z0-9])(?:khong|ko|k|0|hok|hong|khg|kg|chang)\s*(?:o\s*)?chung\s*chu|khong o chung"),
-    "gio_tu_do": ("Giờ giấc tự do", r"gio giac tu do|gio tu do|tu do gio giac|khong gio giac"),
-    "de_xe": ("Có chỗ để xe", r"cho de xe|de xe|bai xe|gui xe"),
-    "gac_xep": ("Gác xép", r"gac xep|gac lung"),
+    "gio_tu_do": ("Giờ giấc tự do", r"gio giac tu do|gio tu do|tu do gio giac|khong gio giac|ra vao tu do|24/24|24h"),
+    "de_xe": ("Có chỗ để xe", r"cho de xe|de xe|bai xe|gui xe|ham xe|de xe may"),
+    "gac_xep": ("Gác xép", r"gac xep|gac lung|co gac|\bgac\b"),
+    "nuoi_thu": ("Nuôi thú cưng", r"(?:cho|duoc|nhan|thoai mai)\s*nuoi\s*(?:thu|pet|cho|meo)|nuoi\s*(?:thu cung|cho meo|meo)|(?:thu cung|pet)\s*(?:thoai mai|ok|duoc)"),
     "may_giat": ("Máy giặt", r"may giat"),
     "bep": ("Bếp/nấu ăn", r"nau an|ke bep|tu bep|khu bep|bep rieng"),
     "ban_cong": ("Ban công", r"ban cong"),
@@ -25,8 +27,12 @@ FLAGS = {   # khóa: (nhãn hiển thị, regex trên chữ đã bỏ dấu)
     "noi_that": ("Đủ đồ", r"full do|full noi that|day du noi that|du do|noi that day du|day du do|full nt"),
     "an_ninh": ("An ninh/PCCC", r"van tay|camera|pccc|an ninh tot"),
 }
-NEG = {"de_xe": r"het cho (de|gui) xe|khong co cho de xe|ko co cho de xe|k co cho de xe"}
-CORE_FLAGS = ["khep_kin", "dieu_hoa", "nong_lanh", "khong_chung_chu", "gio_tu_do", "de_xe"]
+NEG = {
+    "de_xe": r"het cho (de|gui) xe|khong co cho de xe|ko co cho de xe|k co cho de xe",
+    "gac_xep": r"khong\s*(?:co\s*)?gac|ko\s*(?:co\s*)?gac|k\s*(?:co\s*)?gac",
+    "nuoi_thu": r"khong\s*(?:cho\s*)?nuoi\s*(?:thu|pet|cho|meo)|ko\s*(?:cho\s*)?nuoi|cam\s*(?:nuoi\s*)?(?:thu|pet|cho|meo)|khong\s*pet|no\s*pet",
+}
+CORE_FLAGS = ["khep_kin", "gac_xep", "dieu_hoa", "nong_lanh", "gio_tu_do", "khong_chung_chu", "nuoi_thu", "de_xe"]
 
 LOAI_RULES = [("Homestay/Khách sạn", r"homestay|home stay|khach san|hotel|resort|nha nghi|airbnb|villa|biet thu|thue theo ngay|dat phong theo ngay|phong theo ngay"),
               ("Mặt bằng/Văn phòng", r"mat bang|van phong|kho xuong|\bkho\b|cua hang|shophouse|kiot|ki ot|thue dat|mb kinh doanh"),
@@ -60,7 +66,7 @@ def _num(s):
 
 
 def trich_tien_ich(text):
-    """Điện/nước/mạng/cọc — dạng chữ ngắn để hiển thị."""
+    """Điện/nước/mạng/dịch vụ/cọc — dạng chữ ngắn + giá trị số để ước tính tổng chi phí tháng."""
     t = text.lower()
     out = {}
     m = re.search(r"điện[^\d\n]{0,14}?(\d+(?:[.,]\d+)?)\s*(k|nghìn|đ|đồng)?", t)
@@ -69,6 +75,7 @@ def trich_tien_ich(text):
         v = v * 1000 if v < 100 else v
         if 1500 <= v <= 6000:
             out["dien"] = f"{int(v):,}".replace(",", ".") + "đ/số"
+            out["_dien_so"] = int(v)
     if "dien" not in out and re.search(r"điện[^\n]{0,12}giá (dân|nhà nước)|giá dân", t):
         out["dien"] = "giá dân"
     m = re.search(r"nước[^\d\n]{0,14}?(\d+(?:[.,]\d+)?)\s*(k|nghìn|đ|đồng)?\s*/?\s*(?:1\s*)?(người|ng\b|khối|m3|đầu người|phòng)?", t)
@@ -78,17 +85,61 @@ def trich_tien_ich(text):
         unit = {"ng": "người", "đầu người": "người"}.get(m.group(3) or "", m.group(3) or "")
         if 5000 <= v <= 200000:
             out["nuoc"] = f"{int(v / 1000)}k" + (f"/{unit}" if unit else "")
+            out["_nuoc_so"] = int(v)
+            out["_nuoc_unit"] = unit
     if "nuoc" not in out and re.search(r"nước[^\n]{0,12}giá dân", t):
         out["nuoc"] = "giá dân"
     m = re.search(r"(?:wifi|net|internet|mạng)[^\d\n]{0,10}?(\d+)\s*k", t)
     if m:
-        out["net"] = m.group(1) + "k"
+        v = int(m.group(1)) * 1000
+        if 20000 <= v <= 300000:
+            out["net"] = m.group(1) + "k"
+            out["_net_so"] = v
     elif re.search(r"(wifi|net|internet)[^\n]{0,10}(free|miễn phí)", t):
         out["net"] = "miễn phí"
+        out["_net_so"] = 0
+    m = re.search(r"(?:dịch vụ|dv chung|phí dv|dv)[^\d\n]{0,12}?(\d{2,3})\s*k(?:\s*/\s*(người|ng\b|phòng))?", t)
+    if m:
+        v = int(m.group(1)) * 1000
+        if 20000 <= v <= 500000:
+            u = {"ng": "người"}.get(m.group(2) or "", m.group(2) or "")
+            out["dich_vu"] = m.group(1) + "k" + (f"/{u}" if u else "")
+            out["_dv_so"] = v
     m = re.search(r"cọc\s*(\d)\s*(tháng|th\b)?|đóng\s*(\d)\s*cọc\s*(\d)", t)
     if m:
         out["coc"] = f"cọc {m.group(1) or m.group(4)} tháng"
     return out
+
+
+def uoc_tinh_chi_phi(r):
+    """Tổng chi phí tháng ước tính (1 người) — CHỈ tính khi tin có nêu ít nhất điện, nước hoặc dịch vụ."""
+    gia = r.get("gia_so") or 0
+    if not gia:
+        return None
+    dien_so = r.get("_dien_so")
+    nuoc_so = r.get("_nuoc_so")
+    net_so = r.get("_net_so")
+    dv_so = r.get("_dv_so")
+    if dien_so is None and nuoc_so is None and dv_so is None:
+        return None
+    parts = []
+    extra = 0
+    if dien_so is not None:
+        est_d = int(dien_so * 80)   # giả định 80 kWh/tháng cho 1 người
+        extra += est_d
+        parts.append(f"điện ~{est_d // 1000}k (80 số)")
+    if nuoc_so is not None:
+        unit = r.get("_nuoc_unit", "")
+        est_n = int(nuoc_so * 3) if unit in ("khối", "m3") else int(nuoc_so)
+        extra += est_n
+        parts.append(f"nước ~{est_n // 1000}k")
+    if net_so:
+        extra += int(net_so)
+        parts.append(f"mạng {int(net_so) // 1000}k")
+    if dv_so:
+        extra += int(dv_so)
+        parts.append(f"dịch vụ {int(dv_so) // 1000}k")
+    return {"tong": gia + extra, "phu_phi": extra, "chi_tiet": " + ".join(parts) + " (ước tính 1 người)"}
 
 
 _NEG_PRE = re.compile(r"(?:^|[^a-z0-9])(?:khong|ko|k|0|hok|hong|khg|kg|chang|chua)\s*(?:o\s*|co\s*)?$")
@@ -115,6 +166,8 @@ NEG_FLAG = {   # dấu hiệu RÕ RÀNG là KHÔNG có tiện ích đó
     "nong_lanh": r"khong (co )?nong lanh|chua (co )?nong lanh|khong binh nong lanh",
     "de_xe": r"het cho (de|gui) xe|khong (co )?cho de xe|ko (co )?cho de xe|khong de xe",
     "gio_tu_do": r"gio (gioi nghiem|dong cua)|dong cua luc|ve truoc \d+ ?h|khong tu do gio giac",
+    "gac_xep": r"khong (co )?gac|ko (co )?gac|k (co )?gac",
+    "nuoi_thu": r"khong (cho )?nuoi (thu|pet|cho|meo)|ko (cho )?nuoi|cam (nuoi )?(thu|pet|cho|meo)|khong pet|no pet",
 }
 POS_ROOM = [("Phòng mới xây/mới sửa", r"moi xay|moi hoan thien|moi xay dung|phong moi|nha moi|moi sua|moi cai tao|moi 100|moi tinh|vua xay|xay moi"),
             ("Có ban công", r"ban cong"), ("Thoáng, có cửa sổ", r"cua so|thoang mat|thoang sang|anh sang tu nhien|sang sua"),
@@ -152,6 +205,7 @@ def phan_tich_tin(r):
     r["tien_ich_k"] = ok
     r["tien_ich"] = [FLAGS[k][0] for k in ok]
     r["phu_dinh"] = [k for k in NEG_FLAG if _neg(k, low) and not (k == "khep_kin" and "khep_kin" in ok)]
+    r["tien_ich_tt"] = {k: ("co" if k in ok else ("khong" if k in r["phu_dinh"] else "chua_ro")) for k in CORE_FLAGS}
     r["uu_diem"] = [lab for lab, rx in POS_ROOM if re.search(rx, low)]
     r["nhuoc_diem"] = [lab for lab, rx in NEG_ROOM if re.search(rx, low)]
     if "khep_kin" in r["phu_dinh"]:
@@ -169,17 +223,19 @@ def phan_tich_tin(r):
             m2 = v
     r["m2"] = m2
     r.update({k: v for k, v in trich_tien_ich(text).items()})
+    r["gia_m2"] = int(round(r["gia_so"] / m2)) if (m2 and r.get("gia_so")) else None
+    r["chi_phi_uoc_tinh"] = uoc_tinh_chi_phi(r)
     cb = []
     if SCAM_RE.search(low):
-        cb.append("Có chữ đòi cọc/chuyển khoản trước khi xem phòng — nên xem phòng trực tiếp trước")
+        cb.append("Có chữ đòi cọc/chuyển khoản trước khi xem phòng — cần kiểm tra kỹ, nên xem phòng trực tiếp trước")
     if not r.get("sdt") and not r.get("dia_chi"):
-        cb.append("Chưa có SĐT/địa chỉ trong tin")
+        cb.append("Chưa có SĐT/địa chỉ trong tin — cần kiểm tra thêm")
     age = parse_age_days(r.get("tuoi", ""))
     r["age_days"] = age
     gan = (r.get("gan") or "").split(",")[0].strip()
     r["noi"] = gan or (r.get("khu_vuc") or "").split(",")[0].strip() or "Chưa rõ khu vực"
     if age is not None and age > 30:
-        cb.append(f"Tin đăng đã {int(age)} ngày — có thể đã hết phòng")
+        cb.append(f"Tin đăng đã {int(age)} ngày — cần kiểm tra xem còn phòng không")
     if r.get("ghi_chu"):
         cb.append(r["ghi_chu"])
     r["canh_bao"] = cb
@@ -249,20 +305,100 @@ def cham_diem(r, pmin, pmax, radius_km=None, prefs=None, med_ppm=None):
     r["tin_cay"] = conf
     r["diem_ct"] = {"Giá": int(s_price * 100), "Vị trí": int(s_km * 100), "Độ mới": int(s_fresh * 100),
                     "Chất lượng phòng": int(s_room * 100), "Tiện ích": int(s_am * 100), "Độ tin cậy tin": conf}
+    # Giải thích ngắn gọn: vì sao cao / vì sao thấp
+    cao, thap = [], []
+    if s_budget >= 0.7:
+        cao.append("Giá mềm trong ngân sách")
+    elif s_budget <= 0.2:
+        thap.append("Giá sát trần ngân sách")
+    if r.get("km") is not None and radius_km:
+        if r["km"] <= max(1.0, radius_km * 0.5):
+            cao.append(f"Gần tâm (~{r['km']} km đường chim bay)")
+        elif r["km"] > radius_km:
+            thap.append(f"Hơi xa tâm (~{r['km']} km đường chim bay)")
+    if age is not None:
+        if age <= 3:
+            cao.append("Tin mới đăng")
+        elif age > 14:
+            thap.append(f"Tin đã cũ ({int(age)} ngày)")
+    matched_am = [FLAGS[k][0] for k in keys if k in have]
+    if matched_am:
+        cao.append("Có tiện ích bạn cần: " + ", ".join(matched_am[:3]))
+    miss_req = [FLAGS[k][0] for k, m in prefs.items() if m == "bat_buoc" and k in neg]
+    if miss_req:
+        thap.append("Ghi rõ không có: " + ", ".join(miss_req))
+    unk_req = [FLAGS[k][0] for k, m in prefs.items() if m == "bat_buoc" and k not in have and k not in neg]
+    if unk_req:
+        thap.append("Chưa rõ (cần hỏi chủ): " + ", ".join(unk_req[:3]))
+    if not r.get("m2"):
+        thap.append("Chưa rõ diện tích (m²)")
+    if not r.get("sdt") or not r.get("dia_chi"):
+        thap.append("Thiếu SĐT hoặc địa chỉ cụ thể")
+    if r.get("so_nguon", 1) > 1:
+        cao.append(f"Đăng chéo {r['so_nguon']} nơi")
+    if r.get("canh_bao"):
+        thap.append("Có cảnh báo cần kiểm tra")
+    r["giai_thich_diem"] = {"cao": cao[:4], "thap": thap[:4]}
     return r
 
 
 def danh_dau_gia_re(rows):
-    """Cảnh báo giá thấp bất thường so với trung vị cùng khu vực (cần >= 8 tin cùng khu)."""
+    """Cảnh báo giá thấp bất thường so với trung vị cùng khu vực (cần >= 8 tin cùng khu). Chỉ ghi 'cần kiểm tra'."""
     by = {}
     for r in rows:
         by.setdefault(r.get("khu_vuc") or "", []).append(r)
     for k, rs in by.items():
         if len(rs) >= 8:
-            med = statistics.median(x["gia_so"] for x in rs if x.get("gia_so"))
-            for x in rs:
-                if x.get("gia_so") and x["gia_so"] < 0.6 * med:
-                    x.setdefault("canh_bao", []).append("Giá thấp hơn nhiều so với mặt bằng khu vực — kiểm tra kỹ")
+            vals = [x["gia_so"] for x in rs if x.get("gia_so")]
+            if len(vals) >= 8:
+                med = statistics.median(vals)
+                for x in rs:
+                    if x.get("gia_so") and x["gia_so"] < 0.6 * med:
+                        msg = "Giá thấp hơn nhiều so với trung vị khu vực — cần kiểm tra kỹ"
+                        if msg not in x.setdefault("canh_bao", []):
+                            x["canh_bao"].append(msg)
+
+
+def danh_dau_sdt_nhieu_dia_chi(rows, min_addrs=3):
+    """Cảnh báo trung tính khi 1 SĐT xuất hiện ở >= min_addrs địa chỉ khác nhau (không kết luận lừa đảo)."""
+    phone_addrs = {}
+    for r in rows:
+        ad = norm(r.get("dia_chi", ""))
+        if len(ad) < 8:
+            continue
+        for ph in extract_phones(r.get("sdt", "")):
+            phone_addrs.setdefault(ph, set()).add(ad)
+    for r in rows:
+        for ph in extract_phones(r.get("sdt", "")):
+            n_ad = len(phone_addrs.get(ph, ()))
+            if n_ad >= min_addrs:
+                msg = f"SĐT này đăng ở {n_ad} địa chỉ khác nhau (có thể là môi giới/nhiều nhà) — cần kiểm tra khi hẹn xem"
+                if msg not in r.setdefault("canh_bao", []):
+                    r["canh_bao"].append(msg)
+                break
+
+
+def gan_so_sanh_trung_vi(rows, min_samples=8):
+    """So sánh giá/m² với trung vị khu vực — CHỈ hiện khi đủ >= min_samples tin có cả giá & m²."""
+    by_area = {}
+    for r in rows:
+        if r.get("gia_m2"):
+            by_area.setdefault(r.get("noi") or r.get("khu_vuc") or "", []).append(r["gia_m2"])
+    all_ppm = [r["gia_m2"] for r in rows if r.get("gia_m2")]
+    global_med = statistics.median(all_ppm) if len(all_ppm) >= min_samples else None
+    for r in rows:
+        if not r.get("gia_m2"):
+            continue
+        ak = r.get("noi") or r.get("khu_vuc") or ""
+        area_vals = by_area.get(ak, [])
+        if len(area_vals) >= min_samples:
+            med, scope, cnt = statistics.median(area_vals), f"khu {ak}", len(area_vals)
+        elif global_med is not None:
+            med, scope, cnt = global_med, "toàn bộ kết quả", len(all_ppm)
+        else:
+            continue
+        pct = int(round((r["gia_m2"] - med) / med * 100))
+        r["so_sanh_trung_vi"] = {"med_m2": int(round(med)), "chenh_pct": pct, "scope": scope, "n_mau": cnt}
 
 
 # ---------------------------------------------------------------- GỘP TIN TRÙNG
@@ -273,6 +409,17 @@ def _sig(r):
 
 def _nums(s):
     return set(re.findall(r"\d+", s or ""))
+
+
+_ROOM_NO_RX = re.compile(r"(?:phong|p\.?)\s*(\d{2,4}[a-z]?)\b")
+
+
+def _room_conflict(a, b):
+    """Tránh gộp nhầm 2 phòng khác nhau trong cùng 1 dãy trọ (vd P101 vs P202)."""
+    ta = norm((a.get("tieu_de", "") + " " + a.get("noi_dung", ""))[:180])
+    tb = norm((b.get("tieu_de", "") + " " + b.get("noi_dung", ""))[:180])
+    ra, rb = set(_ROOM_NO_RX.findall(ta)), set(_ROOM_NO_RX.findall(tb))
+    return bool(ra and rb and not (ra & rb))
 
 
 def _addr_conflict(x, y):
@@ -287,23 +434,30 @@ def _same_addr(x, y):
 
 
 def _same(a, b):
-    """Cùng một phòng? Cần cùng giá, và (cùng SĐT + chữ giống + địa chỉ không mâu thuẫn) hoặc cùng địa chỉ.
+    """Cùng một phòng? Cần cùng giá, không mâu thuẫn số phòng/số nhà, và (cùng SĐT + chữ/diện tích giống) hoặc cùng địa chỉ.
     Thà bỏ sót một cặp trùng còn hơn gộp nhầm hai phòng khác nhau."""
-    ga = {x for x in re.findall(r"\d{6,8}", a.get("gia", "").replace(".", ""))} | {str(a.get("gia_so"))}
-    gb = {x for x in re.findall(r"\d{6,8}", b.get("gia", "").replace(".", ""))} | {str(b.get("gia_so"))}
+    if _room_conflict(a, b):
+        return False
+    ga = {x for x in re.findall(r"\d{6,8}", (a.get("gia") or "").replace(".", ""))} | ({str(a.get("gia_so"))} if a.get("gia_so") else set())
+    gb = {x for x in re.findall(r"\d{6,8}", (b.get("gia") or "").replace(".", ""))} | ({str(b.get("gia_so"))} if b.get("gia_so") else set())
     if not (ga & gb):
         return False
     pa, pb = set(extract_phones(a.get("sdt", ""))), set(extract_phones(b.get("sdt", "")))
     conflict = _addr_conflict(a.get("dia_chi", ""), b.get("dia_chi", ""))
     same_addr = _same_addr(a.get("dia_chi", ""), b.get("dia_chi", ""))
+    ma, mb = a.get("m2"), b.get("m2")
+    m2_conflict = bool(ma and mb and abs(ma - mb) >= 4)
+    if m2_conflict:
+        return False
+    m2_match = bool(ma and mb and abs(ma - mb) <= 1)
     ratio = difflib.SequenceMatcher(None, _sig(a), _sig(b)).ratio()
     if pa and pb:
         if not (pa & pb):
             return same_addr
-        return (not conflict) and (ratio > 0.55 or same_addr)
+        return (not conflict) and (ratio > 0.55 or same_addr or (m2_match and ratio > 0.35))
     if same_addr:
         return True
-    return (not conflict) and ratio > 0.92
+    return (not conflict) and ratio > 0.90
 
 
 def _chat_luong(r):
@@ -332,7 +486,7 @@ def gop_trung(rows):
 
 # ---------------------------------------------------------------- TỔNG HỢP
 def lam_giau(rows, meta):
-    """rows -> rows đã gộp trùng + thuộc tính + điểm (có mặt bằng giá/m² của cả vùng chứa), sắp theo điểm giảm dần."""
+    """rows -> rows đã gộp trùng + thuộc tính + cảnh báo + so sánh trung vị + điểm + giải thích, sắp theo điểm giảm dần."""
     for r in rows:
         phan_tich_tin(r)
     rows = gop_trung(rows)
@@ -340,8 +494,10 @@ def lam_giau(rows, meta):
     for r in rows:
         uoc_luong_km(r, coords)
     danh_dau_gia_re(rows)
-    ppm = sorted((r["gia_so"] / r["m2"]) for r in rows if r.get("m2") and r.get("gia_so"))
-    med_ppm = ppm[len(ppm) // 2] if len(ppm) >= 5 else None
+    danh_dau_sdt_nhieu_dia_chi(rows)
+    gan_so_sanh_trung_vi(rows, min_samples=8)
+    ppm = sorted(r["gia_m2"] for r in rows if r.get("gia_m2"))
+    med_ppm = ppm[len(ppm) // 2] if len(ppm) >= 8 else None
     pmin, pmax = meta.get("pmin") or 0, meta.get("pmax") or max([r.get("gia_so", 0) for r in rows] + [1])
     for r in rows:
         cham_diem(r, pmin, pmax, meta.get("radius"), meta.get("prefs"), med_ppm)
@@ -351,22 +507,32 @@ def lam_giau(rows, meta):
     return rows
 
 
-def chon_top(rows, n, per_phone=3, per_addr=2):
-    """Chọn n tin tốt nhất theo điểm nhưng ĐA DẠNG: mỗi SĐT (chủ/môi giới) tối đa per_phone tin, mỗi địa chỉ tối đa per_addr tin
-    — phần dư chỉ được dùng khi chưa đủ n. Đánh số lại id theo thứ hạng."""
+def chon_top(rows, n, per_phone=2, per_addr=2, max_source_ratio=0.5, strict_diversity=True):
+    """Chọn n tin tốt nhất theo điểm nhưng ĐA DẠNG (khi có đủ tin thay thế đạt yêu cầu):
+    - Mỗi SĐT tối đa per_phone tin (mặc định 2).
+    - Mỗi địa chỉ tối đa per_addr tin (mặc định 2).
+    - Một nguồn không quá max_source_ratio * n (mặc định 50%, tức Top 20 tối đa 10 tin/nguồn).
+    Nếu sau vòng chặt chưa đủ n thì mới lấy phần dư (đã sắp theo điểm)."""
     if not n or n >= len(rows):
         picked = list(rows)
+    elif not strict_diversity:
+        picked = list(rows[:n])
     else:
-        picked, spare, cp, ca = [], [], Counter(), Counter()
-        for r in rows:                                       # rows đã sắp theo điểm
+        src_cap = math.floor(n * max_source_ratio) if (max_source_ratio and len({r.get("nguon", "Facebook") for r in rows}) > 1) else 0
+        if src_cap and src_cap < 1:
+            src_cap = 1
+        picked, spare, cp, ca, cs = [], [], Counter(), Counter(), Counter()
+        for r in rows:
             ph = (extract_phones(r.get("sdt", "")) or [""])[0]
             ad = norm(r.get("dia_chi", "")) if len(norm(r.get("dia_chi", ""))) > 8 else ""
-            if (ph and cp[ph] >= per_phone) or (ad and ca[ad] >= per_addr):
+            src = r.get("nguon", "Facebook")
+            if (ph and cp[ph] >= per_phone) or (ad and ca[ad] >= per_addr) or (src_cap and cs[src] >= src_cap):
                 spare.append(r)
                 continue
             picked.append(r)
             cp[ph] += 1 if ph else 0
             ca[ad] += 1 if ad else 0
+            cs[src] += 1
             if len(picked) >= n:
                 break
         if len(picked) < n:
