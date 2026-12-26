@@ -114,6 +114,15 @@ class TestBatch1UI(unittest.TestCase):
             pg.close()
             b.close()
 
+    def test_item5_docs_and_fbmodal_have_no_old_cookie_instructions(self):
+        guide = (ROOT / "frontend" / "huong-dan.html").read_text(encoding="utf-8")
+        index_html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+        modal_part = index_html[index_html.index('id="fbmodal"'):index_html.index('id="view-saved"')]
+        for name, txt in (("huong-dan.html", guide), ("fbmodal", modal_part)):
+            for forbidden in ("Cookie-Editor", "Gửi phiên Facebook", "Dán cookie JSON", "c_user", "Export → JSON", "tài khoản Facebook phụ"):
+                self.assertNotIn(forbidden, txt, f"{name} still contains old cookie instruction: {forbidden}")
+            self.assertIn("activeTab", txt, f"{name} should describe v2 minimal permission activeTab")
+
 
 import nguon_web
 

@@ -182,38 +182,21 @@
   <iframe id="reportframe" title="Báo cáo" class="report"></iframe>
 </main>
 
-<!-- ============ HỘP THOẠI FACEBOOK ============ -->
+<!-- ============ HỘP THOẠI TIỆN ÍCH V2 (KHÔNG LƯU COOKIE) ============ -->
 <div id="fbmodal" class="modal" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="fbtitle">
     <button class="x" id="fbclose" type="button" aria-label="Đóng">✕</button>
-    <h2 id="fbtitle">Kết nối Facebook</h2>
-    <div class="warnbox" style="background:var(--ok-soft);color:var(--ok)"><b>Không muốn đưa phiên đăng nhập cho máy chủ?</b> Đóng hộp thoại này, dùng mục <b>"Dán bài Facebook"</b> với nút dấu trang <b>Lấy bài Facebook</b>: không cần đăng nhập vào Tìm Trọ, không cần tiện ích.</div>
-    <div class="warnbox"><b>Dùng tài khoản phụ.</b> Công cụ tự động đọc Facebook có thể khiến tài khoản bị hạn chế hoặc yêu cầu xác minh. Chúng tôi <b>không nhận mật khẩu</b> — chỉ nhận phiên đăng nhập (cookie), lưu <b>đã mã hóa</b>, tự xóa sau vài ngày và bạn xóa được bất cứ lúc nào.</div>
-    <div class="tabs"><button class="tab on" data-t="ext" type="button">Tiện ích trình duyệt</button><button class="tab" data-t="paste" type="button">Dán cookie JSON</button></div>
-    <div id="tab-ext">
-      <p><b><a id="guidelink2" href="/huong-dan.html" target="_blank" rel="noopener">Xem hướng dẫn từng bước cho Windows, macOS, Linux</a></b> (Chrome, Edge, Brave, Cốc Cốc, Opera, Firefox).</p>
-      <ol>
-        <li><a id="extlink" href="/extension.zip">Tải tiện ích</a> và <b>giải nén ra một thư mục cố định</b>.</li>
-        <li>Mở trang quản lý tiện ích (<code>chrome://extensions</code>, Edge: <code>edge://extensions</code>), bật <b>Chế độ nhà phát triển</b>, chọn <b>Tải tiện ích đã giải nén</b>.</li>
-        <li>Đăng nhập Facebook phụ trên chính trình duyệt đó (không dùng cửa sổ ẩn danh).</li>
-        <li>Bấm biểu tượng tiện ích, nhập <b>địa chỉ máy chủ</b> và <b>mã kết nối</b> bên dưới, rồi bấm <b>Gửi phiên Facebook</b>.</li>
-      </ol>
-      <div class="codebox"><div>Địa chỉ máy chủ: <code id="srvurl"></code></div><div>Mã kết nối: <code id="code"></code></div></div>
-    </div>
-    <div id="tab-paste" hidden>
-      <ol>
-        <li>Cài tiện ích <b>Cookie-Editor</b>, mở facebook.com đã đăng nhập, bấm <b>Export → JSON</b>.</li>
-        <li>Dán nội dung vào ô dưới rồi bấm Lưu.</li>
-      </ol>
-      <textarea id="cookietext" rows="6" placeholder='[{"name":"c_user", ...}]'></textarea>
-      <div class="row"><button class="btn" id="cookiesave" type="button">Lưu phiên</button></div>
-    </div>
+    <h2 id="fbtitle">Dán bài &amp; Tiện ích tùy chọn (v2.0)</h2>
+    <div class="warnbox" style="background:var(--ok-soft);color:var(--ok)"><b>Không đọc cookie, không lưu mật khẩu:</b> máy chủ đã tắt lưu phiên Facebook. Bạn chỉ cần tự copy nội dung tin hoặc dùng tiện ích v2 (chỉ xin quyền <code>activeTab</code> và <code>scripting</code>).</div>
+    <div class="warnbox"><b>Lưu ý điều khoản Facebook:</b> Meta cấm thu thập tự động dù đang đăng nhập hay không. Cách an toàn nhất là tự copy-paste vào mục <b>Đã lưu</b>.</div>
+    <ol>
+      <li><a id="extlink" href="/extension.zip">Tải tiện ích v2</a> và giải nén ra thư mục cố định (<a id="guidelink2" href="/huong-dan.html" target="_blank" rel="noopener">hướng dẫn chi tiết</a>).</li>
+      <li>Nạp bằng <b>Load unpacked</b> trên Chrome/Edge/Brave (tránh phí 5 USD của Chrome Web Store).</li>
+      <li>Bôi đen đoạn tin trọ → bấm tiện ích → xem trước &amp; sao chép → dán vào mục <b>Đã lưu</b>.</li>
+    </ol>
+    <div class="codebox" hidden><div>Máy chủ: <code id="srvurl"></code></div><div>Mã: <code id="code"></code></div></div>
     <div id="fbmsg" class="hint"></div>
-    <img id="fbshot" alt="Ảnh Facebook hiển thị khi kiểm tra" hidden style="max-width:100%;border:1px solid var(--line);border-radius:10px;margin:6px 0">
-    <div class="row">
-      <button class="btn small" id="fbcheck" type="button">Kiểm tra và chẩn đoán</button>
-      <button class="btn small danger" id="fbdel" type="button">Xóa phiên Facebook</button>
-    </div>
+    <div class="row"><button class="btn small ghost" id="fbdel" type="button" hidden>Đóng</button></div>
   </div>
 </div>
 
