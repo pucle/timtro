@@ -61,6 +61,35 @@ class TestBatch1UI(unittest.TestCase):
                 pg.close()
             b.close()
 
+    def test_item3_cls_under_0_1_and_dock_not_clipped_with_wake(self):
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            b = p.chromium.launch(headless=True)
+            pg = b.new_page(viewport={"width": 360, "height": 780})
+            pg.route("**/*", lambda r: r.abort() if not r.request.url.startswith(f"http://127.0.0.1:{self.port}") else r.continue_())
+            pg.add_init_script("""
+                window.__cls = 0;
+                try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value; }).observe({type:'layout-shift', buffered:true}); } catch(e){}
+            """)
+            pg.goto(f"http://127.0.0.1:{self.port}/", wait_until="domcontentloaded")
+            pg.wait_for_selector("#navsaved")
+            pg.wait_for_timeout(450)
+            cls_360 = pg.evaluate("window.__cls || 0")
+            self.assertLess(cls_360, 0.1, f"CLS at 360px too high: {cls_360:.4f}")
+            pg.close()
+
+            pg2 = b.new_page(viewport={"width": 1440, "height": 900})
+            pg2.route("**/*", lambda r: r.abort() if not r.request.url.startswith(f"http://127.0.0.1:{self.port}") else r.continue_())
+            pg2.goto(f"http://127.0.0.1:{self.port}/", wait_until="domcontentloaded")
+            pg2.wait_for_selector("#start")
+            pg2.evaluate("document.getElementById('wake').hidden = false;")
+            pg2.wait_for_timeout(150)
+            box = pg2.locator("#start").bounding_box()
+            self.assertIsNotNone(box)
+            self.assertLessEqual(box["y"] + box["height"], 900, f"#start button clipped at 1440x900: bottom={box['y']+box['height']:.1f}")
+            pg2.close()
+            b.close()
+
 
 import nguon_web
 

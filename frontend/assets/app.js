@@ -32,6 +32,7 @@ const fmtTime = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 function initMap() {
   if (typeof L === 'undefined') {
     $('map').style.display = 'none';
+    const mc = document.querySelector('.mapcol'); if (mc) mc.classList.add('map-offline');
     $('mapnote').textContent = 'Không tải được bản đồ — bạn vẫn có thể gõ tên địa điểm ở ô trên rồi chọn kết quả.';
     return;
   }

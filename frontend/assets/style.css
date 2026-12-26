@@ -126,7 +126,9 @@ details.card>summary{cursor:pointer;font-weight:600}
 .tabs{display:flex;gap:6px;margin:12px 0}.tab{border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:7px 13px;border-radius:10px;cursor:pointer;font:inherit;font-size:14px}.tab.on{background:var(--pri);color:#fff;border-color:var(--pri)}
 .codebox{background:var(--surface-2);border:1px solid var(--line);padding:11px 14px;border-radius:10px;margin:10px 0;display:grid;gap:4px}
 code,kbd{background:var(--surface-2);border:1px solid var(--line);padding:1px 7px;border-radius:6px;font-family:Consolas,Menlo,monospace;font-size:13px}
-.wake{background:var(--warn-soft);color:var(--warn);font-size:13px;padding:8px 14px;text-align:center}
+.wake{position:fixed;top:calc(var(--nav) + 8px);left:50%;transform:translateX(-50%);width:min(680px,calc(100% - 24px));z-index:2200;background:var(--warn-soft);color:var(--warn);font-size:13px;padding:9px 14px;text-align:center;border:1px solid var(--warn);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.16);backdrop-filter:blur(6px)}
+.mapcol.map-offline{display:flex;align-items:center;justify-content:center;padding:12px}
+.mapcol.map-offline .mapnote{position:static;max-width:420px;text-align:center}
 /* ---------- trang hướng dẫn ---------- */
 .hero{background:var(--ink);color:#fff;padding:30px 0 26px}.hero h1{margin:0 0 6px;font-size:27px;letter-spacing:-.4px}.hero p{margin:0;max-width:62ch;color:#cdd7e4}
 /* ---------- điện thoại / máy tính bảng ---------- */
