@@ -90,6 +90,30 @@ class TestBatch1UI(unittest.TestCase):
             pg2.close()
             b.close()
 
+    def test_item4_pastetext_label_and_delete_me_button(self):
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            b = p.chromium.launch(headless=True)
+            pg = b.new_page(viewport={"width": 360, "height": 780})
+            called = []
+            pg.route("**/*", lambda r: r.abort() if not r.request.url.startswith(f"http://127.0.0.1:{self.port}") else r.continue_())
+            pg.route("**/api/me", lambda r: (called.append(r.request.method), r.fulfill(status=200, content_type="application/json", body='{"ok":true}')) if r.request.method == "DELETE" else r.fulfill(status=200, content_type="application/json", body='{}'))
+            pg.goto(f"http://127.0.0.1:{self.port}/", wait_until="domcontentloaded")
+            pg.wait_for_selector("#pastetext", state="attached")
+            has_lbl = pg.evaluate("""() => {
+                const el = document.getElementById('pastetext');
+                return Boolean(el.getAttribute('aria-label') || document.querySelector('label[for="pastetext"]'));
+            }""")
+            self.assertTrue(has_lbl, "#pastetext is missing label / aria-label")
+            pg.click("#navstatus")
+            pg.wait_for_selector("#st_delme", state="visible")
+            pg.once("dialog", lambda d: d.accept())
+            pg.click("#st_delme")
+            pg.wait_for_timeout(200)
+            self.assertIn("DELETE", called, "Expected DELETE /api/me to be called after confirmation")
+            pg.close()
+            b.close()
+
 
 import nguon_web
 

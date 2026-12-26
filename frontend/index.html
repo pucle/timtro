@@ -114,8 +114,8 @@
           <div class="hint">Meta/Facebook cấm thu thập dữ liệu tự động dù đang đăng nhập hay không. Cách an toàn nhất là bạn <b>tự copy nội dung</b> rồi dán vào ô dưới hoặc mục <b>Đã lưu</b> (chạy ngay trên trình duyệt, kể cả khi máy chủ ngủ). Nút dấu trang dưới đây <b>chỉ lấy phần chữ bạn đang bôi đen</b> — không tự cuộn, không tự bấm, không đọc cookie.</div>
           <div class="row"><a id="grablink" class="btn small ghost" href="#">Lấy chữ đang chọn</a> <button class="link linkbtn" id="grabcopy" type="button">Sao chép mã Console</button> <span id="grabmsg"></span></div>
         </div>
-        <div class="hint">Hoặc tự chép tay: mở bài trên Facebook như bình thường, chép nội dung (kèm link nếu có) rồi dán vào đây. Nhiều bài thì ngăn cách bằng một dòng <code>---</code> hoặc 2 dòng trống. Tool sẽ lọc giá, chấm điểm và gộp trùng cùng các nguồn khác.</div>
-        <textarea id="pastetext" rows="6" placeholder="Cho thuê phòng 20m2 gần Bách Khoa, giá 2,5tr, LH 09xxxxxxxx&#10;https://www.facebook.com/groups/.../posts/...&#10;---&#10;(bài tiếp theo)"></textarea>
+        <label for="pastetext" class="hint">Nội dung bài tự chép (ngăn cách nhiều bài bằng <code>---</code> hoặc 2 dòng trống). Tool sẽ lọc giá, chấm điểm và gộp trùng cùng các nguồn khác.</label>
+        <textarea id="pastetext" rows="6" aria-label="Nội dung bài Facebook hoặc tin bạn tự dán" placeholder="Cho thuê phòng 20m2 gần Bách Khoa, giá 2,5tr, LH 09xxxxxxxx&#10;https://www.facebook.com/groups/.../posts/...&#10;---&#10;(bài tiếp theo)"></textarea>
       </details>
       <details class="adv fbopt" id="fbbox">
         <summary>Facebook — không bắt buộc, chỉ bật nếu thật cần</summary>
@@ -273,6 +273,10 @@
       <button class="btn small ghost" id="st_back" type="button">← Quay lại</button>
     </div>
     <div id="status_body" class="hint">Đang kiểm tra…</div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn small danger" id="st_delme" type="button">Xóa phiên máy chủ</button>
+      <span id="st_delmsg" class="hint"></span>
+    </div>
   </div>
 </main>
 

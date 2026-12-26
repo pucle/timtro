@@ -573,6 +573,18 @@ function wire() {
   if ($('sv_back')) $('sv_back').addEventListener('click', () => showSaved(false));
   if ($('st_back')) $('st_back').addEventListener('click', () => showStatus(false));
   if ($('st_refresh')) $('st_refresh').addEventListener('click', loadSourceStatus);
+  if ($('st_delme')) $('st_delme').addEventListener('click', async () => {
+    if (!confirm('Xóa phiên hiện tại trên máy chủ (và dừng mọi lượt quét đang chạy)? Dữ liệu đã lưu trên trình duyệt vẫn giữ nguyên.')) return;
+    const msgEl = $('st_delmsg');
+    if (msgEl) msgEl.textContent = 'Đang xóa phiên…';
+    try {
+      const r = await fetch('/api/me', { method: 'DELETE', credentials: 'same-origin' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      if (msgEl) msgEl.textContent = '✔ Đã xóa phiên trên máy chủ.';
+    } catch (e) {
+      if (msgEl) msgEl.textContent = 'Không xóa được lúc này (máy chủ có thể đang ngủ hoặc mất mạng).';
+    }
+  });
   if ($('sharefilter')) $('sharefilter').addEventListener('click', buildFilterShareUrl);
 
   if ($('op_parse')) $('op_parse').addEventListener('click', () => {
