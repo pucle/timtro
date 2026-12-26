@@ -288,10 +288,21 @@ def _is_non_monthly_price(text, m):
     return bool(_NON_MONTHLY_AFTER.match(after))
 
 
+_FURNITURE_LINE = re.compile(r"(?i)(?:tủ lạnh|tủ nhựa|tủ quần áo|tủ gỗ|nệm|đệm|pallet|quạt|tivi|\btv\b|bàn học|ghế|máy giặt|bếp từ|bếp ga|xe máy|xô nhựa|cây lau|pass đồ|thanh lý đồ)")
+_ROOM_PRICE_HINT = re.compile(r"(?i)(?:phòng|trọ|thuê|giá phòng|giá thuê|pass trọ|pass phòng)")
+
+
+def _is_furniture_price(text, m):
+    """True nếu con số nằm trên dòng bán/pass đồ dùng kèm theo (vd 'tủ lạnh 1,1tr', 'Tủ nhựa 950k')."""
+    line_start = text.rfind("\n", 0, m.start()) + 1
+    before_line = text[line_start:m.start()]
+    return bool(_FURNITURE_LINE.search(before_line) and not _ROOM_PRICE_HINT.search(before_line))
+
+
 def extract_prices(text):
     out = []
     for m in PRICE_RE.finditer(text):
-        if _is_dimension_m(text, m) or _is_non_monthly_price(text, m):
+        if _is_dimension_m(text, m) or _is_non_monthly_price(text, m) or _is_furniture_price(text, m):
             continue
         v = _to_vnd(m)
         if v and 500_000 <= v <= 50_000_000:

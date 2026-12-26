@@ -48,6 +48,27 @@ class TestBatch2Accuracy(unittest.TestCase):
         self.assertNotIn(2_300_000, p79, f"Nightly 2tr3/đêm leaked: {p79}")
         self.assertNotIn(26_000_000, core.extract_prices(c87), "26 triệu USD leaked as rent")
 
+    def test_item9_ambiguous_multi_area_and_multi_price(self):
+        # #95: Hai diện tích khác nhau (25m2 vs 35m2) -> không tự đoán, để None ("chưa rõ")
+        r95 = {"van_ban": "CHO THUÊ PHÒNG Diện tích: 25m² LH 09xx Diện tích 35m2 Giá thuê 3.500.000đ/tháng",
+               "tieu_de": "", "dien_tich": "", "gia_so": 3_500_000}
+        phantich.phan_tich_tin(r95)
+        self.assertIsNone(r95["m2"], f"Conflicting areas 25 vs 35 should yield None, got {r95['m2']}")
+        self.assertTrue(r95.get("dien_tich_mo_ho"))
+
+        # #100: Giá đồ thanh lý ("tủ lạnh 1,1tr", "tủ nhựa 950k") không lẫn vào giá phòng
+        c100 = "Pass trọ gác lửng 1800k, điện 3.5k\nNệm m2x2m + pallet 400k\nTủ nhựa 3 cánh 950k\ntủ lạnh toshiba 1,1tr"
+        p100 = core.extract_prices(c100)
+        self.assertIn(1_800_000, p100)
+        self.assertNotIn(1_100_000, p100, f"Fridge price 1,1tr leaked: {p100}")
+        self.assertNotIn(950_000, p100, f"Wardrobe price 950k leaked: {p100}")
+
+        # Tin nhiều mức giá phòng không chắc chắn -> gắn cờ gia_mo_ho + ghi chú
+        r_amb = {"van_ban": "Cho thuê nhiều phòng giá 2tr hoặc 3,5tr/tháng, LH trực tiếp",
+                 "tieu_de": "", "dien_tich": "", "gia": "2.000.000 / 3.500.000", "gia_so": 2_000_000}
+        phantich.phan_tich_tin(r_amb)
+        self.assertTrue(r_amb.get("gia_mo_ho"))
+
 
 if __name__ == "__main__":
     unittest.main()

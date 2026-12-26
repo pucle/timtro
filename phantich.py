@@ -213,15 +213,29 @@ def phan_tich_tin(r):
     if "khong_chung_chu" in r["phu_dinh"]:
         r["nhuoc_diem"].append("Ở chung chủ")
     r["loai_phong"] = loai_hinh_cua(low)
-    mm = re.search(r"(\d{1,3}(?:[.,]\d)?)\s*(?:m2|m²|met vuong)", norm(r.get("dien_tich", "")) + " " + low)
-    if not mm and r.get("dien_tich"):
-        mm = re.search(r"(\d{1,3}(?:[.,]\d)?)", r["dien_tich"])
-    m2 = None
-    if mm:
+    area_vals = []
+    area_blob = (r.get("dien_tich", "") + " " + text + " " + r.get("tieu_de", "")).lower().replace("²", "2").replace("mét vuông", "m2").replace("met vuong", "m2")
+    for mm in re.finditer(r"(\d{1,3}(?:[.,]\d)?)\s*m2\b", area_blob):
         v = _num(mm.group(1))
-        if 6 <= v <= 300:
-            m2 = v
+        if 6 <= v <= 300 and all(abs(v - x) > 0.1 for x in area_vals):
+            area_vals.append(v)
+    if not area_vals and r.get("dien_tich"):
+        mm = re.search(r"(\d{1,3}(?:[.,]\d)?)", r["dien_tich"])
+        if mm:
+            v = _num(mm.group(1))
+            if 6 <= v <= 300:
+                area_vals.append(v)
+    r["dien_tich_mo_ho"] = False
+    if len(area_vals) >= 2 and (max(area_vals) - min(area_vals)) >= 3:
+        m2 = None
+        r["dien_tich_mo_ho"] = True
+    elif area_vals:
+        m2 = area_vals[0]
+    else:
+        m2 = None
     r["m2"] = m2
+    gia_nums = sorted({int(x) for x in re.findall(r"\d{6,8}", (r.get("gia") or "").replace(".", ""))})
+    r["gia_mo_ho"] = len(gia_nums) >= 2 and (gia_nums[-1] - gia_nums[0]) >= 200_000
     r.update({k: v for k, v in trich_tien_ich(text).items()})
     r["gia_m2"] = int(round(r["gia_so"] / m2)) if (m2 and r.get("gia_so")) else None
     r["chi_phi_uoc_tinh"] = uoc_tinh_chi_phi(r)
@@ -236,6 +250,10 @@ def phan_tich_tin(r):
     r["noi"] = gan or (r.get("khu_vuc") or "").split(",")[0].strip() or "Chưa rõ khu vực"
     if age is not None and age > 30:
         cb.append(f"Tin đăng đã {int(age)} ngày — cần kiểm tra xem còn phòng không")
+    if r.get("dien_tich_mo_ho"):
+        cb.append("Tin ghi nhiều diện tích khác nhau — chưa rõ, cần kiểm tra lại")
+    if r.get("gia_mo_ho"):
+        cb.append("Tin có nhiều mức giá khác nhau — chưa rõ giá phòng cụ thể, cần hỏi chủ")
     if r.get("ghi_chu"):
         cb.append(r["ghi_chu"])
     r["canh_bao"] = cb
