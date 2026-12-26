@@ -8,97 +8,298 @@ thì BỎ QUA nguồn đó và báo rõ (không cố vượt chặn).
 kiểm chứng qua kết quả tìm kiếm nhưng trang thường chặn bot -> chạy theo kiểu "cố gắng", bị chặn thì bỏ qua.
 Thêm web mới: khai báo 1 mục trong SITES (hàm tạo URL, regex link tin, đơn vị quét).
 """
+import os
 import random
 import re
+import threading
 import time
 import urllib.parse
 import urllib.robotparser
+from collections import OrderedDict
 
+import netsec
 from nhatro_scraper import extract_address, extract_prices, norm, parse_age_days
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/124.0.0.0 Safari/537.36")
 
+HTTP_CACHE_TTL = int(os.environ.get("TIMTRO_HTTP_CACHE_TTL", "1200"))          # 20 phút
+HTTP_CACHE_MAX = int(os.environ.get("TIMTRO_HTTP_CACHE_MAX", "120"))           # tối đa 120 trang HTML
+HTTP_MAX_BYTES = int(os.environ.get("TIMTRO_HTTP_MAX_BYTES", str(2 * 1024 * 1024)))  # 2 MB/trang
+CB_FAIL_THRESHOLD = int(os.environ.get("TIMTRO_CB_FAILS", "2"))
+CB_COOLDOWN_SEC = int(os.environ.get("TIMTRO_CB_COOLDOWN", "600"))             # 10 phút
+
+
+# ---------------------------------------------------------------- CIRCUIT BREAKER & CACHE
+class CircuitBreaker:
+    """Ngắt tạm thời một nguồn khi bị chặn (403/captcha) hoặc lỗi liên tiếp."""
+
+    def __init__(self, fail_threshold=CB_FAIL_THRESHOLD, cooldown=CB_COOLDOWN_SEC, clock=time.monotonic):
+        self.fail_threshold = fail_threshold
+        self.cooldown = cooldown
+        self.clock = clock
+        self._lock = threading.Lock()
+        self._state = {}
+
+    def allow(self, host):
+        with self._lock:
+            st = self._state.get(host)
+            if not st:
+                return True, ""
+            if st["open_until"] > self.clock():
+                return False, st["reason"]
+            if st["open_until"] and st["open_until"] <= self.clock():
+                st["open_until"] = 0.0
+                st["fails"] = 0
+            return True, ""
+
+    def record_ok(self, host):
+        with self._lock:
+            self._state[host] = {"fails": 0, "open_until": 0.0, "reason": "", "last_ok": self.clock()}
+
+    def record_fail(self, host, reason="", immediate=False):
+        with self._lock:
+            st = self._state.setdefault(host, {"fails": 0, "open_until": 0.0, "reason": "", "last_ok": 0.0})
+            st["fails"] += 1
+            if immediate or st["fails"] >= self.fail_threshold:
+                st["open_until"] = self.clock() + self.cooldown
+                st["reason"] = reason or "nguồn tạm ngắt do lỗi liên tiếp"
+
+    def snapshot(self):
+        now = self.clock()
+        with self._lock:
+            out = {}
+            for h, st in self._state.items():
+                is_open = st["open_until"] > now
+                out[h] = {"open": is_open, "retry_in": int(max(0, st["open_until"] - now)) if is_open else 0,
+                          "fails": st["fails"], "reason": st["reason"]}
+            return out
+
+
+class TTLCache:
+    """LRU cache có TTL và giới hạn số mục (thread-safe)."""
+
+    def __init__(self, max_items=HTTP_CACHE_MAX, ttl=HTTP_CACHE_TTL, clock=time.monotonic):
+        self.max_items = max_items
+        self.ttl = ttl
+        self.clock = clock
+        self._lock = threading.Lock()
+        self._data = OrderedDict()
+
+    def get(self, key):
+        if self.ttl <= 0:
+            return None
+        with self._lock:
+            hit = self._data.get(key)
+            if not hit:
+                return None
+            ts, val = hit
+            if self.clock() - ts > self.ttl:
+                self._data.pop(key, None)
+                return None
+            self._data.move_to_end(key)
+            return val
+
+    def set(self, key, val):
+        if self.ttl <= 0 or self.max_items <= 0:
+            return
+        with self._lock:
+            self._data[key] = (self.clock(), val)
+            self._data.move_to_end(key)
+            while len(self._data) > self.max_items:
+                self._data.popitem(last=False)
+
+    def __len__(self):
+        with self._lock:
+            return len(self._data)
+
+
+GLOBAL_CB = CircuitBreaker()
+GLOBAL_HTTP_CACHE = TTLCache()
+
 
 # ---------------------------------------------------------------- TẢI TRANG
 class Result:
-    def __init__(self, status=0, text="", blocked=False, disallowed=False, error=""):
+    def __init__(self, status=0, text="", blocked=False, disallowed=False, error="", cached=False):
         self.status, self.text, self.blocked, self.disallowed, self.error = status, text, blocked, disallowed, error
+        self.cached = cached
 
     @property
     def ok(self):
         return self.status == 200 and bool(self.text) and not self.blocked and not self.disallowed
 
 
-class Fetcher:
-    """HTTP lịch sự: robots.txt + giãn cách theo từng host + nhận diện bị chặn."""
+def _parse_retry_after(val, default=5.0, cap=30.0):
+    try:
+        secs = float(str(val).strip())
+        return max(1.0, min(secs, cap))
+    except Exception:
+        return default
 
-    def __init__(self, min_interval=2.2, timeout=20, respect_robots=True, client=None, sleep=time.sleep):
+
+def _is_blocked(status, text):
+    if status in (403, 429):
+        return True
+    head = (text[:4000] if status == 200 else "").lower()
+    return any(k in head for k in (
+        "just a moment", "cf-chl", "attention required", "access denied", "captcha", "verify you are human"))
+
+
+class Fetcher:
+    """HTTP lịch sự & an toàn: robots.txt + giãn cách theo từng host (thread-safe) + SSRF guard +
+    retry/backoff/jitter + tôn trọng 429 Retry-After + circuit breaker + LRU cache TTL."""
+
+    def __init__(self, min_interval=2.2, timeout=15, respect_robots=True, client=None, sleep=time.sleep,
+                 cb=None, cache=None, allow_hosts=None, validate_dns=True, max_bytes=HTTP_MAX_BYTES, max_retries=2):
         import httpx
         self._httpx = httpx
+        self._owns_client = client is None
         self.client = client or httpx.Client(
             headers={"User-Agent": UA, "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.6",
                      "Accept": "text/html,application/xhtml+xml,*/*;q=0.8"},
-            timeout=timeout, follow_redirects=True)
+            timeout=timeout, follow_redirects=False)
         self.min_interval, self.respect_robots, self.sleep = min_interval, respect_robots, sleep
+        self.cb = cb if cb is not None else GLOBAL_CB
+        self.cache = cache if cache is not None else GLOBAL_HTTP_CACHE
+        self.allow_hosts = allow_hosts if allow_hosts is not None else netsec.ALLOWED_WEB_HOSTS
+        self.validate_dns = validate_dns
+        self.max_bytes = max_bytes
+        self.max_retries = max_retries
+        self._host_locks, self._meta_lock = {}, threading.Lock()
         self._last, self._robots = {}, {}
 
+    def _host_lock(self, host):
+        with self._meta_lock:
+            lk = self._host_locks.get(host)
+            if lk is None:
+                lk = threading.Lock()
+                self._host_locks[host] = lk
+            return lk
+
     def _throttle(self, host):
-        wait = self._last.get(host, 0) + self.min_interval + random.uniform(0, 0.8) - time.monotonic()
-        if wait > 0:
-            self.sleep(wait)
-        self._last[host] = time.monotonic()
+        lk = self._host_lock(host)
+        with lk:
+            wait = self._last.get(host, 0) + self.min_interval + random.uniform(0, 0.5) - time.monotonic()
+            if wait > 0:
+                self.sleep(wait)
+            self._last[host] = time.monotonic()
+
+    def _safe_get_once(self, url, max_redirects=3):
+        """Thực hiện GET có kiểm tra SSRF trước mỗi hop redirect và giới hạn dung lượng response."""
+        cur = url
+        for _ in range(max_redirects + 1):
+            ok, reason = netsec.validate_url(cur, allow_hosts=self.allow_hosts, resolve_dns=self.validate_dns)
+            if not ok:
+                return None, f"SSRF bị chặn: {reason}", 0, ""
+            if hasattr(self.client, "stream"):
+                with self.client.stream("GET", cur, follow_redirects=False) as r:
+                    if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
+                        cur = urllib.parse.urljoin(cur, r.headers["location"])
+                        continue
+                    cl = r.headers.get("content-length")
+                    if cl and cl.isdigit() and int(cl) > self.max_bytes:
+                        return None, "phản hồi quá lớn", r.status_code, ""
+                    buf = bytearray()
+                    for chunk in r.iter_bytes():
+                        buf.extend(chunk)
+                        if len(buf) > self.max_bytes:
+                            return None, "phản hồi vượt giới hạn dung lượng", r.status_code, ""
+                    enc = r.encoding or "utf-8"
+                    text = buf.decode(enc, errors="replace") if r.status_code == 200 else ""
+                    return r, "", r.status_code, text
+            else:
+                r = self.client.get(cur)
+                if getattr(r, "status_code", 0) in (301, 302, 303, 307, 308):
+                    loc = (getattr(r, "headers", None) or {}).get("location")
+                    if loc:
+                        cur = urllib.parse.urljoin(cur, loc)
+                        continue
+                text = getattr(r, "text", "") if getattr(r, "status_code", 0) == 200 else ""
+                if len(text.encode("utf-8", errors="ignore")) > self.max_bytes:
+                    return None, "phản hồi vượt giới hạn dung lượng", getattr(r, "status_code", 0), ""
+                return r, "", getattr(r, "status_code", 0), text
+        return None, "quá nhiều redirect", 0, ""
 
     def allowed(self, url):
         if not self.respect_robots:
             return True
+        ok, _ = netsec.validate_url(url, allow_hosts=self.allow_hosts, resolve_dns=self.validate_dns)
+        if not ok:
+            return False
         u = urllib.parse.urlparse(url)
         host = f"{u.scheme}://{u.netloc}"
-        rp = self._robots.get(host)
+        with self._meta_lock:
+            rp = self._robots.get(host)
         if rp is None:
             rp = urllib.robotparser.RobotFileParser()
             try:
                 self._throttle(u.netloc)
-                r = self.client.get(host + "/robots.txt")
-                if r.status_code == 200:
-                    rp.parse(r.text.splitlines())
+                r, err, status, text = self._safe_get_once(host + "/robots.txt")
+                if status == 200 and text:
+                    rp.parse(text.splitlines())
+                elif status in (403, 429):
+                    rp.parse(["User-agent: *", "Disallow: /"])
                 else:
-                    rp.parse([])            # không có robots.txt -> cho phép
+                    rp.parse([])
             except Exception:
                 rp.parse([])
-            self._robots[host] = rp
+            with self._meta_lock:
+                self._robots[host] = rp
         return rp.can_fetch("*", url)
 
     def get(self, url):
+        ok, reason = netsec.validate_url(url, allow_hosts=self.allow_hosts, resolve_dns=self.validate_dns)
+        if not ok:
+            return Result(blocked=True, error=reason)
+        host = urllib.parse.urlparse(url).netloc.lower()
+        cb_ok, cb_reason = self.cb.allow(host)
+        if not cb_ok:
+            return Result(blocked=True, error=f"tạm ngắt nguồn ({cb_reason})")
+        cached = self.cache.get(url)
+        if cached is not None:
+            return Result(200, cached, cached=True)
         if not self.allowed(url):
+            self.cb.record_fail(host, "robots.txt không cho phép", immediate=True)
             return Result(disallowed=True, error="robots.txt không cho phép")
-        host = urllib.parse.urlparse(url).netloc
-        for attempt in range(2):
+        for attempt in range(self.max_retries + 1):
             try:
                 self._throttle(host)
-                r = self.client.get(url)
+                r, err, status, text = self._safe_get_once(url)
             except Exception as e:  # noqa
-                if attempt == 1:
-                    return Result(error=str(e)[:120])
-                continue
-            text = r.text if r.status_code == 200 else ""
-            head = text[:4000].lower()
-            blocked = r.status_code in (403, 429) or any(k in head for k in (
-                "just a moment", "cf-chl", "attention required", "access denied", "captcha", "verify you are human"))
-            if r.status_code >= 500 and attempt == 0:
-                continue
-            return Result(r.status_code, text, blocked=blocked)
+                if attempt < self.max_retries:
+                    self.sleep(min(8.0, (0.8 * (2 ** attempt)) + random.uniform(0, 0.4)))
+                    continue
+                self.cb.record_fail(host, type(e).__name__)
+                return Result(error=str(e)[:120])
+            if err:
+                return Result(status=status, blocked=("SSRF" in err), error=err)
+            if status == 429:
+                ra = _parse_retry_after((getattr(r, "headers", None) or {}).get("retry-after"), default=5.0)
+                if attempt < self.max_retries and ra <= 15.0:
+                    self.sleep(ra)
+                    continue
+                self.cb.record_fail(host, f"HTTP 429 (Retry-After={int(ra)}s)", immediate=True)
+                return Result(status=429, blocked=True, error="giới hạn tốc độ (429)")
+            blocked = _is_blocked(status, text)
+            if blocked:
+                self.cb.record_fail(host, f"bị chặn (HTTP {status})", immediate=True)
+                return Result(status, text, blocked=True, error=f"bị chặn bot/HTTP {status}")
+            if status >= 500:
+                if attempt < self.max_retries:
+                    self.sleep(min(8.0, (0.8 * (2 ** attempt)) + random.uniform(0, 0.4)))
+                    continue
+                self.cb.record_fail(host, f"HTTP {status}")
+                return Result(status, "", error=f"lỗi máy chủ nguồn (HTTP {status})")
+            if status == 200 and text:
+                self.cb.record_ok(host)
+                self.cache.set(url, text)
+                return Result(200, text)
+            return Result(status, text)
         return Result(error="lỗi mạng")
 
     def get_bytes(self, url, referer=None):
-        try:
-            self._throttle(urllib.parse.urlparse(url).netloc)
-            r = self.client.get(url, headers={"Referer": referer or url})
-            if r.status_code == 200:
-                return r.content, r.headers.get("content-type", "")
-        except Exception:
-            pass
-        return None, ""
+        import netutil
+        return netutil.fetch_bytes(url, referer=referer or "")
 
 
 # ---------------------------------------------------------------- ĐỌC THẺ TIN TỪ HTML
@@ -268,8 +469,8 @@ SITES = {
     "guland.vn": {"urls": _guland, "purls": _p_guland, "link_rx": r"^https://guland\.vn/post/[^/?#]+-\d+/?$", "units": lambda gu: _district_units(gu),
                   "verified": True, "note": "tổng hợp tin bất động sản (hay lẫn nhà nguyên căn — đã lọc theo giá)"},
     "nhatot.com": {"urls": _nhatot, "purls": _p_nhatot, "link_rx": r"^https://www\.nhatot\.com/thue-phong-tro[^/?#]*/\d+\.htm",
-                   "units": lambda gu: _district_units(gu), "verified": True,
-                   "note": "Nhà Tốt (Chợ Tốt): nhiều chủ trọ đăng song song với Facebook; có ngày đăng, giá, diện tích, phường"},
+                   "units": lambda gu: _district_units(gu), "verified": False,
+                   "note": "Nhà Tốt (Chợ Tốt): Phase 0 ghi nhận HTTP 403 chặn bot — nếu bị chặn sẽ tự bỏ qua"},
     "batdongsan.com.vn": {"urls": _bds, "purls": _p_bds, "link_rx": r"^https://batdongsan\.com\.vn/[^?#]*-pr\d+", "units": lambda gu: _ward_units(gu),
                           "verified": False, "note": "thường chặn bot: nếu bị chặn sẽ tự bỏ qua"},
 }

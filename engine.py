@@ -8,9 +8,13 @@ Bộ máy quét dùng chung cho ứng dụng máy tính và web.
 """
 import contextlib
 import math
+import os
+import threading
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
+import netsec
 import nguon_web
 import nhatro_scraper as core
 import phantich
@@ -50,14 +54,17 @@ class Engine:
         self.loai_bo = Counter()
         self.notes, self.errors, self.reason, self.phase = {}, {}, "", ""
         self.debug_files = []
+        self._lock = threading.RLock()
+        self.parallel_web = os.environ.get("TIMTRO_PARALLEL_WEB", "1").lower() not in ("0", "false", "no")
         self.cfg["_diag"] = self.diag
         self.started = time.monotonic()
 
     # ---- tiện ích gọi từ các nguồn
     def log(self, msg):
-        self.phase = str(msg)[:160]
+        clean = netsec.redact_log(str(msg))
+        self.phase = clean[:160]
         try:
-            self._log(msg)
+            self._log(clean)
         except Exception:
             pass
 
@@ -76,25 +83,30 @@ class Engine:
     def progress(self):
         if self.on_progress:
             try:
-                self.on_progress({"unique": self.index.count, "target": self.target, "stop_at": self.stop_at,
-                                  "per_source": dict(self.src_counts), "phase": self.phase,
-                                  "elapsed": int(time.monotonic() - self.started)})
+                with self._lock:
+                    snap = {"unique": self.index.count, "target": self.target, "stop_at": self.stop_at,
+                            "per_source": dict(self.src_counts), "phase": self.phase,
+                            "elapsed": int(time.monotonic() - self.started)}
+                self.on_progress(snap)
             except Exception:
                 pass
 
-    def add(self, kind, prices, text, link, imgs, areas_hit, nhom, tuoi, places=None, extra=None):
+    def add(self, kind, prices, text, link, imgs, areas_hit, nhom, tuoi, places=None, extra=None, _src=None):
         if self.stop_at and self.index.count >= self.stop_at:
-            return                      # đã đủ số tin: không nhận thêm (không vượt quá mục tiêu)
+            return
         cfg = self.cfg
         if self.far is None and cfg.get("center") and cfg.get("radius"):
-            try:
-                import vitri_xa
-                self.far = vitri_xa.FarDistrict(cfg["center"][0], cfg["center"][1], cfg["radius"], cfg.get("province_name", ""))
-            except Exception:
-                self.far = False
+            with self._lock:
+                if self.far is None:
+                    try:
+                        import vitri_xa
+                        self.far = vitri_xa.FarDistrict(cfg["center"][0], cfg["center"][1], cfg["radius"], cfg.get("province_name", ""))
+                    except Exception:
+                        self.far = False
         if self.far and self.far.is_far(text):
-            self.n_far = getattr(self, "n_far", 0) + 1
-            self.notes["Vị trí xa"] = f"đã loại {self.n_far} tin ghi rõ quận/huyện cách tâm tìm kiếm quá xa (ngoài bán kính {cfg['radius']} km)"
+            with self._lock:
+                self.n_far = getattr(self, "n_far", 0) + 1
+                self.notes["Vị trí xa"] = f"đã loại {self.n_far} tin ghi rõ quận/huyện cách tâm tìm kiếm quá xa (ngoài bán kính {cfg['radius']} km)"
             return
         row = core._row(kind, prices, text, link, areas_hit, nhom, tuoi, places, extra)
         try:
@@ -103,21 +115,28 @@ class Engine:
             pass
         allowed = cfg.get("loai_hinh") or phantich.LOAI_MAC_DINH
         if row.get("loai_phong") and row["loai_phong"] not in allowed:
-            self.loai_bo[row["loai_phong"]] += 1
-            self.notes["Loại hình"] = "đã loại " + ", ".join(f"{n} {k}" for k, n in self.loai_bo.most_common()) + " tin không đúng loại hình bạn chọn"
+            with self._lock:
+                self.loai_bo[row["loai_phong"]] += 1
+                self.notes["Loại hình"] = "đã loại " + ", ".join(f"{n} {k}" for k, n in self.loai_bo.most_common()) + " tin không đúng loại hình bạn chọn"
             return
         try:
             phantich.uoc_luong_km(row, cfg.get("coords") or {})
             phantich.cham_diem(row, cfg["pmin"], cfg["pmax"], cfg.get("radius"), cfg.get("prefs"))
         except Exception:
             pass
-        is_new, rep = self.index.them(row)
+        src_key = _src or self.cur_src
+        with self._lock:
+            if self.stop_at and self.index.count >= self.stop_at:
+                return
+            is_new, rep = self.index.them(row)
+            if is_new:
+                self.src_counts[src_key] += 1
+                cur_cnt = self.index.count
         if is_new:
-            self.src_counts[self.cur_src] += 1
             if cfg.get("save_images") and imgs and self.run_dir:
                 try:
                     (self.run_dir / "anh").mkdir(parents=True, exist_ok=True)
-                    row["anh"] = core.download_images(self.ctx, imgs, self.run_dir / "anh", f"{self.index.count:04d}")
+                    row["anh"] = core.download_images(self.ctx, imgs, self.run_dir / "anh", f"{cur_cnt:04d}")
                     phantich.cham_diem(row, cfg["pmin"], cfg["pmax"], cfg.get("radius"), cfg.get("prefs"))
                 except Exception:
                     pass
@@ -126,11 +145,52 @@ class Engine:
         self.progress()
 
     # ---- các nguồn (generator)
+    def _add_for(self, src_name):
+        def _fn(kind, prices, text, link, imgs, areas_hit, nhom, tuoi, places=None, extra=None):
+            return self.add(kind, prices, text, link, imgs, areas_hit, nhom, tuoi, places, extra, _src=src_name)
+        return _fn
+
+    def _run_web_worker(self, site, fetcher, quota):
+        name = "web:" + site
+        local_notes = {}
+        try:
+            def _stop_or_quota():
+                if self.stop():
+                    return True
+                if quota:
+                    with self._lock:
+                        mine = self.src_counts[name]
+                        others_running = getattr(self, "_active_web", 1) > 1
+                    if others_running and mine >= quota:
+                        return True
+                return False
+
+            for _ in nguon_web.crawl_web_gen(
+                fetcher, site, nguon_web.units_from_cfg(self.cfg), self.cfg, self.dedup,
+                self._add_for(name), self.log, _stop_or_quota, self.cfg.get("web_pages", 4), local_notes
+            ):
+                if _stop_or_quota():
+                    break
+            self.log(f"Xong nguồn {name}")
+        except Exception as e:  # noqa
+            msg = netsec.redact_log(f"{type(e).__name__}: {e}"[:200])
+            with self._lock:
+                self.errors[name] = msg
+            self.log(f"⚠ Nguồn {name} gặp lỗi và bị bỏ qua: {msg}")
+        finally:
+            with self._lock:
+                for k, v in local_notes.items():
+                    self.notes[k] = v
+                self._active_web = max(0, getattr(self, "_active_web", 1) - 1)
+            self.progress()
+
     def _web_task(self, site):
-        fetcher = self.fetcher or nguon_web.Fetcher()
-        self.fetcher = fetcher
-        yield from nguon_web.crawl_web_gen(fetcher, site, nguon_web.units_from_cfg(self.cfg), self.cfg, self.dedup, self.add,
-                                           self.log, self.stop, self.cfg.get("web_pages", 4), self.notes)
+        with self._lock:
+            fetcher = self.fetcher or nguon_web.Fetcher()
+            self.fetcher = fetcher
+        yield from nguon_web.crawl_web_gen(fetcher, site, nguon_web.units_from_cfg(self.cfg), self.cfg, self.dedup,
+                                           self._add_for("web:" + site), self.log, self.stop,
+                                           self.cfg.get("web_pages", 4), self.notes)
 
     def _paste_task(self):
         """Bài người dùng tự dán (không cần đăng nhập): chỉ lọc theo giá/hết phòng, rồi chấm điểm + gộp trùng như các nguồn khác."""
@@ -218,45 +278,38 @@ class Engine:
     # ---- chạy
     def run(self):
         cfg = self.cfg
+        web_sites = [s for s in (cfg.get("web_sites", []) if cfg.get("use_web") else []) if s in nguon_web.SITES]
         tasks = {}
-        if cfg.get("use_web"):
-            for site in cfg.get("web_sites", []):
-                if site in nguon_web.SITES:
-                    tasks["web:" + site] = self._web_task(site)
         if (cfg.get("paste_text") or "").strip():
             tasks["paste"] = self._paste_task()
         if cfg.get("use_search") or cfg.get("use_groups") or cfg.get("use_joined") or cfg.get("group_urls"):
             tasks["facebook"] = self._fb_task()
-        if not tasks:
+        if not web_sites and not tasks:
             self.log("Chưa chọn nguồn nào để quét.")
-        quota = math.ceil(0.4 * self.stop_at) if (self.stop_at and len(tasks) > 1) else 0
-        active = list(tasks)
-        while active and not self.stop():
-            runnable = [n for n in active if not quota or self.src_counts[n] < quota] or active
-            runnable.sort(key=lambda n: self.src_counts[n])      # nguồn đang đóng góp ít nhất đi trước -> đa dạng hơn
-            for name in runnable:
-                if self.stop():
-                    break
-                self.cur_src = name
-                try:
-                    next(tasks[name])
-                except StopIteration:
-                    active.remove(name)
-                    self.log(f"Xong nguồn {name}")
-                except FBNotConnected as e:
-                    self.errors[name] = str(e)
-                    self.log("⚠ " + str(e))
-                    active.remove(name)
-                except Exception as e:  # noqa
-                    self.errors[name] = f"{type(e).__name__}: {e}"[:200]
-                    self.log(f"⚠ Nguồn {name} gặp lỗi và bị bỏ qua: {self.errors[name]}")
-                    active.remove(name)
-            self.progress()
-        for g in tasks.values():
+        total_sources = len(web_sites) + len(tasks)
+        quota = math.ceil(0.45 * self.stop_at) if (self.stop_at and total_sources > 1) else 0
+
+        # Chạy song song giữa các HOST web khác nhau (vẫn giữ min_interval riêng từng host trong Fetcher)
+        if web_sites and self.parallel_web and len(web_sites) > 1:
+            with self._lock:
+                fetcher = self.fetcher or nguon_web.Fetcher()
+                self.fetcher = fetcher
+            self._active_web = len(web_sites)
+            pool = ThreadPoolExecutor(max_workers=min(len(web_sites), 5), thread_name_prefix="web")
+            futs = [pool.submit(self._run_web_worker, s, fetcher, quota) for s in web_sites]
             try:
-                g.close()
-            except Exception:
-                pass
+                # Nếu có paste/facebook, chạy xen kẽ ở luồng chính song song với web pool
+                if tasks:
+                    self._run_generators(tasks, quota)
+                for f in futs:
+                    f.result()
+            finally:
+                pool.shutdown(wait=False)
+        else:
+            for site in web_sites:
+                tasks["web:" + site] = self._web_task(site)
+            self._run_generators(tasks, quota)
+
         if not self.reason:
             self.reason = "du" if (self.stop_at and self.index.count >= self.stop_at) else "het_nguon"
         states = self.cfg.get("_states", {})
@@ -268,12 +321,44 @@ class Engine:
                 core.save_rejected(states, self.run_dir)
             except Exception:
                 pass
-        for r in self.index.rows:      # điền tên group cho tin tìm được trước khi biết tên group
+        for r in self.index.rows:
             gid = core.group_id_from_url(r["link"])
             if gid in self.group_names and self.group_names[gid] and str(r.get("nhom", "")).startswith("group "):
                 r["nhom"] = self.group_names[gid]
         self.progress()
         return self.index.rows
+
+    def _run_generators(self, tasks, quota):
+        active = list(tasks)
+        while active and not self.stop():
+            runnable = [n for n in active if not quota or self.src_counts[n] < quota] or active
+            runnable.sort(key=lambda n: self.src_counts[n])
+            for name in runnable:
+                if self.stop():
+                    break
+                self.cur_src = name
+                try:
+                    next(tasks[name])
+                except StopIteration:
+                    active.remove(name)
+                    self.log(f"Xong nguồn {name}")
+                except FBNotConnected as e:
+                    with self._lock:
+                        self.errors[name] = str(e)
+                    self.log("⚠ " + str(e))
+                    active.remove(name)
+                except Exception as e:  # noqa
+                    msg = netsec.redact_log(f"{type(e).__name__}: {e}"[:200])
+                    with self._lock:
+                        self.errors[name] = msg
+                    self.log(f"⚠ Nguồn {name} gặp lỗi và bị bỏ qua: {msg}")
+                    active.remove(name)
+            self.progress()
+        for g in tasks.values():
+            try:
+                g.close()
+            except Exception:
+                pass
 
     def summary(self):
         return {"reason": self.reason, "reason_text": REASONS.get(self.reason, self.reason), "unique": self.index.count,
