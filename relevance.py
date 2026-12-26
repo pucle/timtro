@@ -16,7 +16,8 @@ WEAK = [" thang ", "/thang", " tr/th", " m2 ", " dien tich", " khep kin", " dieu
 NEWS = ["khoi kien", "toa an", " tand ", "cong an", "khoi to", "bat giu", "bi can", "bo luat", "phap luat", "nghia vu thue", "cuc thue",
         "ma so thue", "xuat canh", "boi thuong", "thiet hai", "vu viec", "co quan", "dang ky kinh doanh", "doanh nghiep", "giam doc",
         "bao cao", "thong cao", "chinh phu", "bo truong", "nghi dinh", "thong tu", "quoc hoi", "bi cao", "nguyen don", "ban an",
-        "dieu tra", "ke toan", "co phieu", "chung khoan", "ngan hang nha nuoc", "lai suat", "tai khoan", "cuu"]
+        "dieu tra", "ke toan", "co phieu", "chung khoan", "ngan hang nha nuoc", "lai suat", "tai khoan", "cuu",
+        "nha lap ghep", "lap ghep", "panel", "tron goi", "goi von", "bai hoc van hanh", "chuyen cong tac", " usd ", "trieu usd"]
 
 
 def is_rental_listing(text, ctx=""):

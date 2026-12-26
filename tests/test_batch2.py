@@ -33,6 +33,21 @@ class TestBatch2Accuracy(unittest.TestCase):
         self.assertEqual(phantich.loai_hinh_cua(phantich.norm("Sang nhượng cửa hàng cafe đang kinh doanh")), "Mặt bằng/Văn phòng")
         self.assertEqual(phantich.loai_hinh_cua(phantich.norm("Bán căn hộ Vinhomes Smart City 2PN giá 3 tỷ")), "Bán/Sang nhượng")
 
+    def test_item8_filter_non_rental_junk_and_nightly_prices(self):
+        c103 = "NHÀ LẮP GHÉP PANEL 7M × 6M – THIẾT KẾ HIỆN ĐẠI, 2 PHÒNG NGỦ, TRỌN GÓI 273 TRIỆU đồng"
+        c104 = "Bị mạo danh, chặn xuất cảnh, người dân kiện cơ quan đăng ký kinh doanh đòi hơn 874 triệu đồng"
+        c87 = "Ở M Village 1 đêm: 4 bài học vận hành tôi mang về. Chuỗi vừa gọi vốn thành công 26 triệu USD từ Mizuho"
+        c79 = "Studio giá 900k/ đêm ( tháng 17-19triệu ), 3 phòng ngủ 2triệu-2tr3 / đêm"
+        self.assertFalse(relevance.is_rental_listing(c103), "Prefab house ad should be rejected")
+        self.assertFalse(relevance.is_rental_listing(c104), "News article should be rejected")
+        self.assertFalse(relevance.is_rental_listing(c87), "Hotel review / fundraising article should be rejected")
+        # Giá theo đêm & USD không được tính là giá thuê tháng
+        p79 = core.extract_prices(c79)
+        self.assertNotIn(900_000, p79, f"Nightly 900k/đêm leaked: {p79}")
+        self.assertNotIn(2_000_000, p79, f"Nightly 2tr/đêm leaked: {p79}")
+        self.assertNotIn(2_300_000, p79, f"Nightly 2tr3/đêm leaked: {p79}")
+        self.assertNotIn(26_000_000, core.extract_prices(c87), "26 triệu USD leaked as rent")
+
 
 if __name__ == "__main__":
     unittest.main()

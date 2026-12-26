@@ -279,10 +279,19 @@ def _is_dimension_m(text, m):
     return bool(_DIM_CTX_AFTER.match(after) or _DIM_CTX_BEFORE.search(before))
 
 
+_NON_MONTHLY_AFTER = re.compile(r"^\s*(?:(?:-|–|~|đến|tới)\s*\d+(?:[.,]\d+)?\s*(?:triệu|trieu|tr|củ|k)?\s*\d{0,3}\s*)?(?:/\s*(?:đêm|dem|ngày|ngay|giờ|gio|h\b)|(?:theo\s+(?:đêm|ngày|giờ))|(?:usd|\$|đô\b|eur\b))", re.I)
+
+
+def _is_non_monthly_price(text, m):
+    """True nếu giá tính theo đêm/ngày/giờ hoặc ngoại tệ USD/EUR (không phải giá thuê tháng VND)."""
+    after = text[m.end():m.end() + 30]
+    return bool(_NON_MONTHLY_AFTER.match(after))
+
+
 def extract_prices(text):
     out = []
     for m in PRICE_RE.finditer(text):
-        if _is_dimension_m(text, m):
+        if _is_dimension_m(text, m) or _is_non_monthly_price(text, m):
             continue
         v = _to_vnd(m)
         if v and 500_000 <= v <= 50_000_000:
