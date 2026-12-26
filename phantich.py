@@ -34,12 +34,12 @@ NEG = {
 }
 CORE_FLAGS = ["khep_kin", "gac_xep", "dieu_hoa", "nong_lanh", "gio_tu_do", "khong_chung_chu", "nuoi_thu", "de_xe"]
 
-LOAI_RULES = [("Homestay/Khách sạn", r"homestay|home stay|khach san|hotel|resort|nha nghi|airbnb|villa|biet thu|thue theo ngay|dat phong theo ngay|phong theo ngay"),
-              ("Mặt bằng/Văn phòng", r"mat bang|van phong|kho xuong|\bkho\b|cua hang|shophouse|kiot|ki ot|thue dat|mb kinh doanh"),
-              ("Bán/Sang nhượng", r"can ban|ban nha|ban dat|ban can ho|ban gap|chuyen nhuong|sang nhuong|sang quan|dang ban|giá ban"),
-              ("Ở ghép", r"o ghep|roommate|room mate|sleepbox|1 slot|slot|ktx|ky tuc xa"),
-              ("CHDV/chung cư mini", r"chung cu mini|ccmn|can ho mini|can ho dich vu|chdv|studio"),
-              ("Nguyên căn", r"nguyen can|nha nguyen")]
+LOAI_RULES = [("Homestay/Khách sạn", r"\b(?:homestay|home stay|khach san|hotel|resort|nha nghi|airbnb|villa|biet thu|thue theo ngay|dat phong theo ngay|phong theo ngay|gia theo dem)\b"),
+              ("Mặt bằng/Văn phòng", r"\b(?:mat bang|van phong|kho xuong|kho|cua hang|shophouse|kiot|ki ot|mb kinh doanh)\b|\bthue dat(?!\s+diem)\b"),
+              ("Bán/Sang nhượng", r"\b(?:can ban|ban nha|ban dat|ban can ho|ban gap|chuyen nhuong|sang nhuong|sang quan|dang ban|gia ban)\b"),
+              ("Ở ghép", r"\b(?:o ghep|roommate|room mate|sleepbox|1 slot|slot|ktx|ky tuc xa)\b"),
+              ("CHDV/chung cư mini", r"\b(?:chung cu mini|ccmn|can ho mini|can ho dich vu|chdv|studio)\b"),
+              ("Nguyên căn", r"\b(?:nguyen can|nha nguyen)\b")]
 # căn hộ / chung cư thường: xét riêng (tránh nhầm "phòng trọ gần chung cư ...")
 _CAN_HO = re.compile(r"can ho|chung cu|\b\d\s*pn\b|\d\s*phong ngu|vinhomes|masteri|sunrise|saigon pearl|the sun avenue|orchard|celadon")
 _TRO = re.compile(r"phong tro|nha tro|phong khep kin|o ghep|sinh vien|chdv|mini|dich vu|cho thue phong|phong cho thue|pass phong")
