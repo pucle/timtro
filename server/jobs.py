@@ -18,6 +18,7 @@ import phantich
 import vnplace
 import engine
 import geo_provider
+import netsec
 import nguon_web
 import nhatro_scraper as core
 
@@ -106,7 +107,7 @@ def make_ctx_factory(cookies, ua=""):
 def compact(r):
     link, kind = fblink.resolve(r)
     return {"nguon": r.get("nguon", "Facebook"), "gia": r.get("gia", ""), "noi": r.get("noi") or r.get("gan") or r.get("khu_vuc", ""),
-            "dia_chi": r.get("dia_chi", ""), "sdt": r.get("sdt", ""), "link": link, "link_kind": kind, "diem": r.get("diem"),
+            "dia_chi": r.get("dia_chi", ""), "sdt": r.get("sdt", ""), "link": netsec.safe_href(link), "link_kind": kind, "diem": r.get("diem"),
             "km": r.get("km"), "tuoi": r.get("tuoi", ""), "nhom": r.get("nhom", ""), "m2": r.get("m2"),
             "tien_ich": (r.get("tien_ich") or [])[:4]}
 
@@ -123,8 +124,9 @@ class Job:
         self.lock = threading.Lock()
 
     def log(self, msg):
+        clean = netsec.redact_log(str(msg)[:220])
         with self.lock:
-            self.logs.append({"t": int(time.time() - self.created), "m": str(msg)[:220]})
+            self.logs.append({"t": int(time.time() - self.created), "m": clean})
 
     def on_result(self, row):
         with self.lock:
@@ -198,13 +200,24 @@ class JobManager:
                 raise ValueError(f"Bạn đã chạy {config.MAX_JOBS_PER_HOUR} lượt trong 1 giờ qua. Hãy thử lại sau.")
             if any(j.sid == sid and j.status in ("queued", "running") for j in self.jobs.values()):
                 raise ValueError("Bạn đang có một lượt quét đang chạy. Hãy đợi xong hoặc bấm Dừng.")
+            active_total = sum(1 for j in self.jobs.values() if j.status in ("queued", "running"))
+            if active_total >= config.MAX_JOBS + config.MAX_QUEUE:
+                raise ValueError("Hàng đợi máy chủ đang đầy. Hãy thử lại sau ít phút.")
             dq.append(now)
-            jid = secrets.token_urlsafe(8)
+            jid = secrets.token_urlsafe(16)
             job = Job(jid, sid, payload)
             job.run_dir = self.root / jid
             self.jobs[jid] = job
         self.pool.submit(self._run, job)
         return job
+
+    def stats(self):
+        with self._lock:
+            running = sum(1 for j in self.jobs.values() if j.status == "running")
+            queued = sum(1 for j in self.jobs.values() if j.status == "queued")
+            return {"running": running, "queued": queued, "max_jobs": config.MAX_JOBS,
+                    "max_queue": config.MAX_QUEUE, "cache_items": len(nguon_web.GLOBAL_HTTP_CACHE),
+                    "sources_cb": nguon_web.GLOBAL_CB.snapshot()}
 
     def get(self, jid):
         return self.jobs.get(jid)
@@ -235,13 +248,13 @@ class JobManager:
         job.geo = {"province": info["province"], "wards": [w["name"] for w in wards], "districts": info["districts"],
                    "streets": len(info["names"]), "warnings": info.get("warnings", []), "source": info.get("source", "")}
         fb = p.get("facebook") or {}
-        use_fb = bool(fb.get("on"))
+        use_fb = bool(fb.get("on")) and config.ENABLE_FB_SERVER
         sites = [s for s in (p.get("web_sites") or []) if s in nguon_web.SITES]
         kws = [k.strip().lower() for k in str(p.get("keywords") or "").split(",") if k.strip()][:6]
         price = p.get("price") or {}
         pmin, pmax = int(float(price.get("min", 1)) * 1_000_000), int(float(price.get("max", 4)) * 1_000_000)
         cfg = {"areas": [area], "pmin": pmin, "pmax": pmax, "keywords": kws, "with_comments": bool(p.get("with_comments", True)),
-               "save_images": bool(p.get("save_images", True)), "scrolls": 30, "use_web": bool(sites), "web_sites": sites,
+               "save_images": bool(p.get("save_images", False)) and config.SAVE_IMAGES_WEB, "scrolls": 30, "use_web": bool(sites), "web_sites": sites,
                "geo_units": gu, "wards": gu["wards"], "web_pages": 4, "max_age_days": int(p.get("max_age_days") or 0),
                "use_search": use_fb and fb.get("search", True), "use_groups": use_fb and fb.get("groups", True),
                "use_joined": use_fb and fb.get("joined", True), "max_groups": 10, "city": info["province"],
@@ -288,8 +301,7 @@ class JobManager:
                 self.tokens[job.token] = job.run_dir
             job.status = "stopped" if job.summary["reason"] == "nguoi_dung" else "done"
         except Exception as e:  # noqa
-            traceback.print_exc()
-            job.status, job.error = "error", f"{type(e).__name__}: {e}"[:300]
+            job.status, job.error = "error", netsec.redact_log(f"{type(e).__name__}: {e}"[:240])
         finally:
             job.finished = time.time()
 
@@ -391,7 +403,7 @@ def cfg_check(p):
         raise ValueError("Hãy nhập số tin tối đa trong báo cáo.")
     if not 5 <= n <= config.MAX_BAI_LIMIT:
         raise ValueError(f"Số tin tối đa phải từ 5 đến {config.MAX_BAI_LIMIT}.")
-    fb = (p.get("facebook") or {}).get("on")
+    fb = (p.get("facebook") or {}).get("on") and config.ENABLE_FB_SERVER
     sites = [s for s in (p.get("web_sites") or []) if s in nguon_web.SITES]
     if not fb and not sites and not str(p.get("paste_text") or "").strip():
-        raise ValueError("Hãy bật ít nhất một nguồn: một web tin đăng, Facebook, hoặc dán nội dung bài bạn tự thấy.")
+        raise ValueError("Hãy bật ít nhất một nguồn: một web tin đăng hoặc dán nội dung bài bạn tự thấy.")

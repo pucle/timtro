@@ -1,4 +1,5 @@
 """Phiên ẩn danh (không tài khoản): mỗi trình duyệt có 1 mã phiên; cookie Facebook của phiên được MÃ HÓA khi lưu."""
+import hmac
 import json
 import os
 import secrets
@@ -110,14 +111,16 @@ class SessionStore:
         code = (code or "").strip().upper()
         if len(code) != 8:
             return None
+        found = None
         for d in self.root.iterdir():
             try:
                 m = json.loads((d / "meta.json").read_text(encoding="utf-8"))
             except Exception:
                 continue
-            if m.get("code") == code:
-                return d.name
-        return None
+            cand = str(m.get("code") or "")
+            if cand and hmac.compare_digest(cand, code):
+                found = d.name
+        return found
 
     # ---- Facebook
     def save_fb(self, sid, cookies, ua=""):

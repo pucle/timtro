@@ -6,7 +6,7 @@ services:
   - type: web
     name: timtro-api
     runtime: docker
-    dockerfilePath: ./Dockerfile
+    dockerfilePath: ./Dockerfile.lite
     region: singapore
     plan: free
     healthCheckPath: /api/health
@@ -16,6 +16,14 @@ services:
         value: /tmp/timtro
       - key: TIMTRO_PDF
         value: reportlab
+      - key: TIMTRO_ENABLE_FB_SERVER
+        value: "0"
+      - key: TIMTRO_SAVE_IMAGES_WEB
+        value: "0"
+      - key: TIMTRO_PARALLEL_WEB
+        value: "1"
+      - key: TIMTRO_FAR_LOOKUPS
+        value: "0"
       - key: SECURE_COOKIE
         value: "true"
       - key: SERVE_FRONTEND

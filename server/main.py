@@ -31,8 +31,9 @@ def create_app(data_dir=None, ctx_builder=None, fetcher_factory=None, geo_resolv
     jobs = JobManager(data_dir, sessions, ctx_builder, fetcher_factory, geo_resolver)
     app = FastAPI(title="Tìm Trọ", docs_url=None, redoc_url=None)
     app.state.sessions, app.state.jobs = sessions, jobs
-    # CORS: (1) tiện ích Chrome gửi mã kết nối (không cookie); (2) frontend ở tên miền khác (Vercel) nếu gọi thẳng backend.
-    app.add_middleware(CORSMiddleware, allow_origins=config.FRONTEND_ORIGINS, allow_origin_regex=r"^(chrome|moz|safari-web)-extension://.*$",
+    # CORS: chỉ cho domain của dự án (FRONTEND_ORIGINS) và danh sách extension cụ thể (nếu chủ máy cấu hình).
+    _origins = list(config.FRONTEND_ORIGINS) + list(config.ALLOWED_EXT_ORIGINS)
+    app.add_middleware(CORSMiddleware, allow_origins=_origins,
                        allow_methods=["GET", "POST", "DELETE", "OPTIONS"], allow_headers=["Content-Type"],
                        allow_credentials=bool(config.FRONTEND_ORIGINS))
 
@@ -55,22 +56,66 @@ def create_app(data_dir=None, ctx_builder=None, fetcher_factory=None, geo_resolv
             sessions.touch(sid)
         return sid
 
-    # rate-limit đơn giản cho tìm địa điểm (bảo vệ dịch vụ bản đồ)
-    geo_hits, code_fail = {}, {}
+    def client_ip(request: Request) -> str:
+        if request is None:
+            return "?"
+        xff = request.headers.get("x-forwarded-for", "")
+        if xff:
+            return xff.split(",")[0].strip()[:64]
+        return (request.client.host if request.client else "?")[:64]
 
-    def geo_limit(sid):
+    # Rate limiter có giới hạn bộ nhớ (dọn entry hết hạn định kỳ)
+    _rl_lock = threading.Lock()
+    _rl_buckets: dict[str, list[float]] = {}
+
+    def rate_check(key: str, limit: int, window_sec: int, msg: str):
         now = time.time()
-        q = [t for t in geo_hits.get(sid, []) if now - t < 60]
-        if len(q) >= 40:
-            raise HTTPException(429, "Bạn tìm địa điểm quá nhanh, hãy đợi một chút.")
-        geo_hits[sid] = q + [now]
+        with _rl_lock:
+            if len(_rl_buckets) > 2000:
+                cutoff = now - 3600
+                stale = [k for k, ts in _rl_buckets.items() if not ts or ts[-1] < cutoff]
+                for k in stale[:500]:
+                    _rl_buckets.pop(k, None)
+            q = [t for t in _rl_buckets.get(key, []) if now - t < window_sec]
+            if len(q) >= limit:
+                raise HTTPException(429, msg)
+            _rl_buckets[key] = q + [now]
+
+    def geo_limit(request: Request, sid: str):
+        rate_check(f"geo:ip:{client_ip(request)}", 30, 60, "Bạn tìm địa điểm quá nhanh, hãy đợi một chút.")
+        rate_check(f"geo:sid:{sid}", 25, 60, "Bạn tìm địa điểm quá nhanh, hãy đợi một chút.")
+
+    _CSP_APP = (
+        "default-src 'self'; "
+        "script-src 'self' https://cdnjs.cloudflare.com; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; "
+        "font-src 'self' https://fonts.gstatic.com; "
+        "img-src 'self' data: https://tile.openstreetmap.org https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org; "
+        "connect-src 'self' https://photon.komoot.io; "
+        "frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+    )
+    _CSP_REPORT = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
+        "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; "
+        "img-src 'self' data: https://tile.openstreetmap.org https://*.basemaps.cartocdn.com; "
+        "connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+    )
 
     @app.middleware("http")
     async def headers(request: Request, call_next):
+        cl = request.headers.get("content-length")
+        if request.method in ("POST", "PUT", "PATCH") and cl and cl.isdigit() and int(cl) > config.MAX_INPUT_BYTES:
+            return JSONResponse({"detail": "Dữ liệu gửi lên quá lớn."}, status_code=413)
         resp = await call_next(request)
         resp.headers.setdefault("X-Content-Type-Options", "nosniff")
         # KHÔNG dùng no-referrer: máy chủ ảnh nền OpenStreetMap từ chối yêu cầu thiếu Referer ("Access blocked")
         resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        if request.url.path.startswith("/r/") and request.url.path.endswith(".html"):
+            resp.headers.setdefault("Content-Security-Policy", _CSP_REPORT)
+        else:
+            resp.headers.setdefault("Content-Security-Policy", _CSP_APP)
         return resp
 
     # ---------------------------------------------------------------- cấu hình / phiên
@@ -78,10 +123,29 @@ def create_app(data_dir=None, ctx_builder=None, fetcher_factory=None, geo_resolv
     def health():
         return {"ok": True}
 
+    @app.get("/api/ready")
+    def ready():
+        disk_ok = False
+        try:
+            probe = data_dir / ".ready_probe"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            disk_ok = True
+        except Exception:
+            disk_ok = False
+        st = jobs.stats()
+        ok = disk_ok and st["queued"] < st["max_queue"]
+        return JSONResponse(
+            {"ok": ok, "disk_ok": disk_ok, "fb_server_enabled": config.ENABLE_FB_SERVER,
+             "save_images_web": config.SAVE_IMAGES_WEB, **st},
+            status_code=200 if ok else 503,
+        )
+
     @app.post("/api/unlock")
-    def unlock(response: Response, payload: dict = Body(...)):
+    def unlock(request: Request, response: Response, payload: dict = Body(...)):
         if not config.ACCESS_CODE:
             return {"ok": True}
+        rate_check(f"unlock:{client_ip(request)}", 10, 600, "Bạn nhập sai mã quá nhiều lần, hãy thử lại sau 10 phút.")
         if not hmac.compare_digest(str(payload.get("code", "")), config.ACCESS_CODE):
             raise HTTPException(403, "Mã không đúng.")
         response.set_cookie("tt_access", access_token(), max_age=30 * 86400, httponly=True, samesite=config.COOKIE_SAMESITE, secure=config.SECURE_COOKIE)
@@ -94,13 +158,15 @@ def create_app(data_dir=None, ctx_builder=None, fetcher_factory=None, geo_resolv
         return {"need_code": not unlocked,
                 "map": {"tile_url": c["tile_url"], "attribution": c["attribution"], "provider": c["provider"]},
                 "tiles": geo_provider.tiles(),
+                "fb_server_enabled": config.ENABLE_FB_SERVER,
+                "save_images_web": config.SAVE_IMAGES_WEB,
                 "sites": [{"id": k, "note": v["note"], "verified": v["verified"]} for k, v in nguon_web.SITES.items()],
                 "limits": {"max_bai": config.MAX_BAI_LIMIT, "max_minutes": config.MAX_MINUTES_LIMIT}}
 
     @app.get("/api/me")
     def me(sid: str = Depends(get_sid)):
         m = sessions.meta(sid) or {}
-        fb = m.get("fb")
+        fb = m.get("fb") if config.ENABLE_FB_SERVER else None
         active = next((j.id for j in jobs.for_sid(sid) if j.status in ("queued", "running")), None)
         recent = sorted(jobs.for_sid(sid), key=lambda j: -j.created)[:5]
         return {"code": m.get("code"), "fb": fb, "active_job": active,
@@ -108,16 +174,19 @@ def create_app(data_dir=None, ctx_builder=None, fetcher_factory=None, geo_resolv
 
     # ---------------------------------------------------------------- bản đồ
     @app.get("/api/geo/search")
-    def geo_search(q: str, sid: str = Depends(get_sid)):
-        geo_limit(sid)
+    def geo_search(q: str, request: Request, sid: str = Depends(get_sid)):
+        geo_limit(request, sid)
+        q = (q or "").strip()[:120]
+        if len(q) < 2:
+            return {"results": []}
         try:
             return {"results": geo_provider.search(q)}
         except geo_provider.GeoError as e:
             raise HTTPException(502, str(e))
 
     @app.post("/api/geo/resolve")
-    def geo_resolve(payload: dict = Body(...), sid: str = Depends(get_sid)):
-        geo_limit(sid)
+    def geo_resolve(request: Request, payload: dict = Body(...), sid: str = Depends(get_sid)):
+        geo_limit(request, sid)
         try:
             lat, lon = float(payload["lat"]), float(payload["lon"])
             radius = float(payload.get("radius") or 2)
@@ -135,18 +204,18 @@ def create_app(data_dir=None, ctx_builder=None, fetcher_factory=None, geo_resolv
                 "center": info.get("center", {})}
 
     # ---------------------------------------------------------------- Facebook
+    def _require_fb_server():
+        if not config.ENABLE_FB_SERVER:
+            raise HTTPException(403, "Tính năng lưu cookie / quét Facebook trên máy chủ đang tắt để bảo vệ tài khoản và riêng tư. Hãy dùng ô Dán bài.")
+
     @app.post("/api/fb/cookies")
     def fb_cookies(payload: dict = Body(...), request: Request = None, response: Response = None):
+        _require_fb_server()
         code = payload.get("code")
-        if code:                                     # từ tiện ích Chrome: xác thực bằng mã kết nối (không có cookie phiên)
-            ip = request.client.host if request and request.client else "?"
-            now = time.time()
-            fails = [t for t in code_fail.get(ip, []) if now - t < 600]
-            if len(fails) >= 15:
-                raise HTTPException(429, "Nhập sai mã quá nhiều lần, hãy thử lại sau 10 phút.")
+        if code:
+            rate_check(f"fbcode:{client_ip(request)}", 15, 600, "Nhập sai mã quá nhiều lần, hãy thử lại sau 10 phút.")
             sid = sessions.find_by_code(code)
             if not sid:
-                code_fail[ip] = fails + [now]
                 raise HTTPException(403, "Mã kết nối không đúng. Hãy lấy mã mới trên trang web.")
         else:
             gate(request)
@@ -161,6 +230,7 @@ def create_app(data_dir=None, ctx_builder=None, fetcher_factory=None, geo_resolv
 
     @app.post("/api/fb/check")
     def fb_check(sid: str = Depends(get_sid)):
+        _require_fb_server()
         return jobs.check_facebook(sid)
 
     @app.delete("/api/fb")
@@ -178,9 +248,14 @@ def create_app(data_dir=None, ctx_builder=None, fetcher_factory=None, geo_resolv
 
     # ---------------------------------------------------------------- lượt quét
     @app.post("/api/jobs")
-    def job_create(payload: dict = Body(...), sid: str = Depends(get_sid)):
-        if (payload.get("facebook") or {}).get("on") and not sessions.load_fb(sid):
-            raise HTTPException(400, "Bạn bật Facebook nhưng chưa kết nối tài khoản Facebook. Hãy kết nối hoặc tắt nguồn Facebook.")
+    def job_create(request: Request, payload: dict = Body(...), sid: str = Depends(get_sid)):
+        rate_check(f"job:ip:{client_ip(request)}", config.MAX_JOBS_PER_IP_HOUR, 3600,
+                   "IP này đã chạy quá nhiều lượt quét trong 1 giờ qua. Hãy thử lại sau.")
+        if (payload.get("facebook") or {}).get("on"):
+            if not config.ENABLE_FB_SERVER:
+                raise HTTPException(400, "Máy chủ đã tắt quét Facebook tự động để bảo vệ tài khoản. Hãy tắt Facebook và dùng các web tin đăng hoặc ô Dán bài.")
+            if not sessions.load_fb(sid):
+                raise HTTPException(400, "Bạn bật Facebook nhưng chưa kết nối tài khoản Facebook. Hãy kết nối hoặc tắt nguồn Facebook.")
         try:
             job = jobs.create(sid, payload)
         except ValueError as e:

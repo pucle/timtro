@@ -1,0 +1,18 @@
+# Ảnh nhẹ KHÔNG có Playwright/Chromium — tối ưu cho Render Free (512 MB RAM, khởi động nhanh hơn nhiều).
+# Cần Playwright/Facebook (chỉ chạy máy cá nhân hoặc server >= 2 GB RAM): dùng Dockerfile gốc.
+FROM python:3.11-slim
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    TIMTRO_DATA=/tmp/timtro \
+    TIMTRO_PDF=reportlab \
+    TIMTRO_ENABLE_FB_SERVER=0 \
+    TIMTRO_SAVE_IMAGES_WEB=0 \
+    TIMTRO_PARALLEL_WEB=1 \
+    PORT=8000
+COPY requirements-lite.txt .
+RUN pip install --no-cache-dir -r requirements-lite.txt
+COPY . .
+EXPOSE 8000
+CMD ["sh", "-c", "uvicorn server.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips=*"]
