@@ -326,11 +326,11 @@ $('view-form').addEventListener('change', saveState);
 $('view-form').addEventListener('click', saveState);
 
 // ------------------------------------------------------------------ form
-const PREFS = [['khep_kin', 'Khép kín (WC riêng)'], ['dieu_hoa', 'Điều hòa'], ['nong_lanh', 'Nóng lạnh'], ['khong_chung_chu', 'Không chung chủ'],
-  ['de_xe', 'Chỗ để xe'], ['gio_tu_do', 'Giờ giấc tự do'], ['may_giat', 'Máy giặt'], ['ban_cong', 'Ban công'], ['gac_xep', 'Gác xép'],
-  ['bep', 'Bếp / nấu ăn'], ['thang_may', 'Thang máy'], ['noi_that', 'Đủ đồ nội thất']];
+const PREFS = [['khep_kin', 'Khép kín (WC riêng)'], ['gac_xep', 'Gác xép'], ['dieu_hoa', 'Điều hòa'], ['nong_lanh', 'Nóng lạnh'],
+  ['gio_tu_do', 'Giờ giấc tự do'], ['khong_chung_chu', 'Không chung chủ'], ['nuoi_thu', 'Nuôi thú cưng'], ['de_xe', 'Chỗ để xe'],
+  ['may_giat', 'Máy giặt'], ['ban_cong', 'Ban công'], ['bep', 'Bếp / nấu ăn'], ['thang_may', 'Thang máy'], ['noi_that', 'Đủ đồ nội thất']];
 function renderPrefs(all) {
-  $('prefs').innerHTML = PREFS.slice(0, all ? PREFS.length : 6).map(p => {
+  $('prefs').innerHTML = PREFS.slice(0, all ? PREFS.length : 8).map(p => {
     const v = prefs[p[0]] || '';
     return '<div class="pref"><span>' + p[1] + '</span><span class="seg" data-k="' + p[0] + '">' +
       '<button type="button" data-v="" class="' + (v === '' ? 'on' : '') + '">Không</button>' +

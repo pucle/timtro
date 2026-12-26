@@ -106,10 +106,22 @@ def make_ctx_factory(cookies, ua=""):
 
 def compact(r):
     link, kind = fblink.resolve(r)
-    return {"nguon": r.get("nguon", "Facebook"), "gia": r.get("gia", ""), "noi": r.get("noi") or r.get("gan") or r.get("khu_vuc", ""),
-            "dia_chi": r.get("dia_chi", ""), "sdt": r.get("sdt", ""), "link": netsec.safe_href(link), "link_kind": kind, "diem": r.get("diem"),
-            "km": r.get("km"), "tuoi": r.get("tuoi", ""), "nhom": r.get("nhom", ""), "m2": r.get("m2"),
-            "tien_ich": (r.get("tien_ich") or [])[:4]}
+    others = [{"nguon": o.get("nguon") or "", "link": netsec.safe_href(o.get("link", ""))}
+              for o in (r.get("links_khac") or []) if netsec.safe_href(o.get("link", ""))]
+    return {"nguon": r.get("nguon", "Facebook"), "gia": r.get("gia", ""), "gia_so": r.get("gia_so", 0),
+            "loai_phong": r.get("loai_phong", "Phòng trọ"), "noi": r.get("noi") or r.get("gan") or r.get("khu_vuc", ""),
+            "khu_vuc": r.get("khu_vuc", ""), "dia_chi": r.get("dia_chi", ""), "sdt": r.get("sdt", ""),
+            "link": netsec.safe_href(link), "link_kind": kind, "links_khac": others[:5],
+            "so_nguon": r.get("so_nguon", 1), "diem": r.get("diem"), "giai_thich_diem": r.get("giai_thich_diem"),
+            "km": r.get("km"), "lat": r.get("lat"), "lon": r.get("lon"), "tuoi": r.get("tuoi", ""),
+            "age_days": r.get("age_days"), "nhom": r.get("nhom", ""), "m2": r.get("m2"),
+            "gia_m2": r.get("gia_m2"), "so_sanh_trung_vi": r.get("so_sanh_trung_vi"),
+            "chi_phi_uoc_tinh": r.get("chi_phi_uoc_tinh"),
+            "dien": r.get("dien", ""), "nuoc": r.get("nuoc", ""), "net": r.get("net", ""),
+            "dich_vu": r.get("dich_vu", ""), "coc": r.get("coc", ""),
+            "tien_ich": (r.get("tien_ich") or [])[:8], "tien_ich_tt": r.get("tien_ich_tt") or {},
+            "canh_bao": (r.get("canh_bao") or [])[:4], "tieu_de": (r.get("tieu_de") or "")[:160],
+            "noi_dung": (r.get("noi_dung") or "")[:360]}
 
 
 class Job:

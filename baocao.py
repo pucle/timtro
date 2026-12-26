@@ -188,17 +188,21 @@ function card(d){
   const sc=d.diem>=75?'hi':d.diem>=55?'mid':'';
   const chips=[`<span class="chip src">${esc(d.nguon_hien)}</span>`,`<span class="chip">${esc(d.loai_phong)}</span>`];
   if(d.m2)chips.push(`<span class="chip">${esc(d.m2)} m²</span>`);
-  if(d.km!=null)chips.push(`<span class="chip km">~${esc(d.km)} km tới tâm</span>`);
+  if(d.gia_m2)chips.push(`<span class="chip">${esc(fmt(d.gia_m2))} đ/m²</span>`);
+  if(d.so_sanh_trung_vi){const sv=d.so_sanh_trung_vi;chips.push(`<span class="chip">${sv.chenh_pct>0?'+':''}${esc(sv.chenh_pct)}% so trung vị ${esc(sv.scope)} (${esc(sv.n_mau)} mẫu)</span>`)}
+  if(d.km!=null)chips.push(`<span class="chip km">~${esc(d.km)} km đường chim bay</span>`);
   if(d.tuoi)chips.push(`<span class="chip new">${esc(d.tuoi)}</span>`);
   if(d.so_nguon>1)chips.push(`<span class="chip">đăng ${esc(d.so_nguon)} nơi</span>`);
-  const util=['dien','nuoc','net','coc'].filter(k=>d[k]).map(k=>({dien:'Điện',nuoc:'Nước',net:'Mạng',coc:''}[k]+(k==='coc'?'':' ')+d[k])).join(' · ');
+  const util=['dien','nuoc','net','dich_vu','coc'].filter(k=>d[k]).map(k=>({dien:'Điện',nuoc:'Nước',net:'Mạng',dich_vu:'DV',coc:''}[k]+(k==='coc'?'':' ')+d[k])).join(' · ');
+  const est=d.chi_phi_uoc_tinh?`<div class="util">Tổng ước tính: <b>${esc(fmt(d.chi_phi_uoc_tinh.tong))} đ/tháng</b> (${esc(d.chi_phi_uoc_tinh.chi_tiet)})</div>`:'';
+  const gt=d.giai_thich_diem||{},gtHtml=((gt.cao&&gt.cao.length)?`<div class="util" style="color:var(--ok)">↑ Vì sao cao: ${esc(gt.cao.join(' · '))}</div>`:'')+((gt.thap&&gt.thap.length)?`<div class="util" style="color:var(--mut)">↓ Vì sao thấp: ${esc(gt.thap.join(' · '))}</div>`:'');
   const ph=(d.sdt||'').split(',').filter(x=>x.trim()).map(p=>{const digits=p.replace(/[^\d+]/g,'');return digits?`<a href="tel:${esc(digits)}">${esc(p.trim())}</a>`:esc(p.trim())}).join(', ');
   const oth=(d.links_khac||[]).map(o=>{const u=safeUrl(o.link);return u?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(o.nguon||'link')}</a>`:''}).filter(Boolean).join(' · ');
   const mainLk=safeUrl(d.link);
   return '<div class="card" data-id="'+esc(d.id)+'">'+th+`<div class="body"><div class="top"><span class="price">${esc(d.gia)} đ</span><span class="score ${sc}" title="${esc(Object.entries(d.diem_ct||{}).map(e=>e[0]+': '+e[1]).join(' · '))}">${esc(d.diem)}</span><button class="star" data-k="${esc(key(d))}" title="Yêu thích">${fav[key(d)]?'★':'☆'}</button></div>`
    +`<div class="chips">${chips.join('')}</div><div class="area">${esc(d.noi||d.khu_vuc)}${d.gan&&d.gan!==d.noi?' · gần '+esc(d.gan):''}</div><div class="addr">${esc(d.dia_chi)||'(chưa rõ địa chỉ)'}</div>`
    +(d.tieu_de?`<div class="addr" style="font-weight:500">${esc(d.tieu_de)}</div>`:'')
-   +(util?`<div class="util">${esc(util)}</div>`:'')+(d.tien_ich.length?`<div class="tags">${d.tien_ich.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>`:'')
+   +(util?`<div class="util">${esc(util)}</div>`:'')+est+gtHtml+(d.tien_ich.length?`<div class="tags">${d.tien_ich.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>`:'')
    +(d.uu_diem.length?`<div class="util" style="color:var(--ok)">＋ ${esc(d.uu_diem.join(' · '))}</div>`:'')
    +(d.nhuoc_diem.length?`<div class="util" style="color:var(--warn)">− ${esc(d.nhuoc_diem.join(' · '))}</div>`:'')
    +d.canh_bao.map(w=>`<div class="warn">⚠ ${esc(w)}</div>`).join('')+`<div class="txt">${esc(d.noi_dung)}</div>`+(ph?`<div class="phone">☎ ${ph}</div>`:'')
@@ -282,8 +286,11 @@ def listing_json(r, run_dir):
         "khu_vuc": r.get("khu_vuc", ""), "noi": r.get("noi", ""), "gan": r.get("gan", ""), "km": km, "dia_chi": r.get("dia_chi", ""),
         "tieu_de": r.get("tieu_de", ""), "m2": r.get("m2"), "sdt": r.get("sdt", ""), "link": link, "link_kind": link_kind,
         "links_khac": others, "so_nguon": r.get("so_nguon", 1), "tuoi": r.get("tuoi", ""),
-        "age": r.get("age_days"), "tien_ich": r.get("tien_ich", []), "dien": r.get("dien", ""), "nuoc": r.get("nuoc", ""),
-        "net": r.get("net", ""), "coc": r.get("coc", ""), "canh_bao": r.get("canh_bao", []), "diem": r.get("diem", 0),
+        "age": r.get("age_days"), "tien_ich": r.get("tien_ich", []), "tien_ich_tt": r.get("tien_ich_tt", {}),
+        "dien": r.get("dien", ""), "nuoc": r.get("nuoc", ""), "dich_vu": r.get("dich_vu", ""),
+        "net": r.get("net", ""), "coc": r.get("coc", ""), "gia_m2": r.get("gia_m2"),
+        "so_sanh_trung_vi": r.get("so_sanh_trung_vi"), "chi_phi_uoc_tinh": r.get("chi_phi_uoc_tinh"),
+        "giai_thich_diem": r.get("giai_thich_diem"), "canh_bao": r.get("canh_bao", []), "diem": r.get("diem", 0),
         "noi_dung": r.get("noi_dung", ""), "imgs": thumb_uris(r, run_dir), "diem_ct": r.get("diem_ct", {}),
         "tin_cay": r.get("tin_cay"), "uu_diem": r.get("uu_diem", []), "nhuoc_diem": r.get("nhuoc_diem", []), "lat": r.get("lat"), "lon": r.get("lon"),
         "vi_tri": r.get("vi_tri_ten", ""), "search": search,
