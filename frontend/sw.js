@@ -1,5 +1,6 @@
-// Service Worker tối giản (PWA tùy chọn): chỉ cache shell tĩnh để mở nhanh & dùng offline danh sách đã lưu + ô dán bài.
-const CACHE = 'timtro-shell-v1';
+// Service Worker tối giản (PWA tùy chọn): NETWORK-FIRST cho shell tĩnh để sau mỗi lần deploy luôn nhận bản mới ngay,
+// chỉ fallback sang cache khi mất mạng/offline. Tuyệt đối không cache /api/ hay /r/.
+const CACHE = 'timtro-shell-v2';
 const SHELL = ['/', '/index.html', '/assets/style.css', '/assets/config.js', '/assets/app.js', '/assets/saved.js', '/favicon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', event => {
@@ -17,13 +18,14 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/r/')) return;
   if (url.origin !== location.origin) return;
+  // Network-first: ưu tiên bản mới nhất từ mạng; lỗi mạng mới trả bản cache offline.
   event.respondWith(
-    caches.match(event.request).then(hit => hit || fetch(event.request).then(resp => {
+    fetch(event.request, { cache: 'no-cache' }).then(resp => {
       if (resp && resp.ok) {
         const clone = resp.clone();
         caches.open(CACHE).then(c => c.put(event.request, clone)).catch(() => {});
       }
       return resp;
-    }).catch(() => caches.match('/')))
+    }).catch(() => caches.match(event.request).then(hit => hit || (event.request.mode === 'navigate' ? caches.match('/') : Response.error())))
   );
 });
