@@ -192,9 +192,12 @@ function parseBlocksOffline(raw) {
 }
 
 // ---------------- Trạng thái UI ----------------
+const PAGE_SIZE = 30;
 let savedList = loadSaved();
 let compareSet = new Set();
 let pendingParsed = [];
+let visibleLimit = PAGE_SIZE;
+let filterTimer = null;
 const lastSeenBefore = loadLastSeen();
 
 function upsertSaved(item) {
@@ -270,14 +273,15 @@ function renderSavedList() {
   if (!wrap) return;
   renderSavedSources();
   const rows = filteredSaved();
+  const shown = rows.slice(0, visibleLimit);
   const sum = $('sv_summary');
-  if (sum) sum.textContent = `Hiển thị ${rows.length} / ${savedList.length} tin đã lưu · Đang chọn so sánh: ${compareSet.size}/4`;
+  if (sum) sum.textContent = `Hiển thị ${shown.length} / ${rows.length} tin khớp (${savedList.length} tin đã lưu) · Đang chọn so sánh: ${compareSet.size}/4`;
   wrap.textContent = '';
   if (!rows.length) {
     wrap.appendChild(el('div', { class: 'empty-box', text: savedList.length ? 'Không có tin nào khớp bộ lọc hiện tại.' : 'Chưa có tin đã lưu. Bạn có thể bấm "Lưu" ở kết quả quét hoặc dán bài vào ô phía trên (hoạt động ngay cả khi máy chủ đang ngủ).' }));
     return;
   }
-  rows.forEach(it => {
+  shown.forEach(it => {
     const isNew = lastSeenBefore > 0 && (it.saved_at || 0) > lastSeenBefore;
     const lk = safeUrl(it.link);
     const id = itemIdOf(it);
@@ -350,6 +354,14 @@ function renderSavedList() {
     card.appendChild(actions);
     wrap.appendChild(card);
   });
+  if (rows.length > shown.length) {
+    const rem = rows.length - shown.length;
+    wrap.appendChild(el('div', { class: 'row', style: 'justify-content:center;margin-top:10px' },
+      el('button', { id: 'sv_more', type: 'button', class: 'btn small ghost',
+        text: `Xem thêm ${Math.min(PAGE_SIZE, rem)} tin (còn ${rem} tin)`,
+        onclick: () => { visibleLimit += PAGE_SIZE; renderSavedList(); } })
+    ));
+  }
 }
 
 function renderCompare() {
@@ -592,8 +604,14 @@ function wire() {
     if (!pendingParsed.length) alert('Chưa thấy nội dung hợp lệ (ít nhất 10 ký tự mỗi bài; ngăn cách nhiều bài bằng --- hoặc 2 dòng trống).');
     renderPastePreview();
   });
-  ['sv_q', 'sv_status', 'sv_src', 'sv_pmax', 'sv_hidden'].forEach(id => {
-    if ($(id)) $(id).addEventListener('input', renderSavedList);
+  ['sv_q', 'sv_pmax'].forEach(id => {
+    if ($(id)) $(id).addEventListener('input', () => {
+      clearTimeout(filterTimer);
+      filterTimer = setTimeout(() => { visibleLimit = PAGE_SIZE; renderSavedList(); }, 150);
+    });
+  });
+  ['sv_status', 'sv_src', 'sv_hidden'].forEach(id => {
+    if ($(id)) $(id).addEventListener('input', () => { visibleLimit = PAGE_SIZE; renderSavedList(); });
   });
   if ($('sv_export_json')) $('sv_export_json').addEventListener('click', exportJson);
   if ($('sv_export_csv')) $('sv_export_csv').addEventListener('click', exportCsv);
