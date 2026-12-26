@@ -233,7 +233,7 @@ PRICE_RE = re.compile(
 # "Giá: 3.500", "Phòng 3,8 tháng" ... số trần không đơn vị nhưng đứng sau chữ giá/phòng
 CTX_PRICE_RE = re.compile(
     r"(?i)(?:giá|gia|💰|phòng|phong|thuê|thue)(?P<gap>[^\n\d]{0,14})(?P<num>\d{1,2}[.,]\d{1,3})"
-    r"(?![\d.,]|\s*(?:m2|m²|k\b|ng[àa]y|người|nguoi|/\s*(?:người|ng\b|khối|số|so\b|m)))")
+    r"(?![\d.,]|\s*(?:m2|m²|m\b|k\b|ng[àa]y|người|nguoi|/\s*(?:người|ng\b|khối|số|so\b|m)))")
 CTX_BAD_GAP = re.compile(r"(?i)(điện|dien|nước|nuoc|net|wifi|xe|dịch vụ|dich vu|dv|rác|rac|cọc|coc)")
 
 
@@ -264,9 +264,26 @@ def _to_vnd(m):
     return None
 
 
+_DIM_CTX_AFTER = re.compile(r"^\s*[x×*]\s*\d")
+_DIM_CTX_BEFORE = re.compile(r"(?i)(?:[x×*]\s*|(?:dt|diện tích|rộng|dài|ngang|sâu|kích thước|mặt tiền|kt)\s*[:：\-]?\s*)$")
+
+
+def _is_dimension_m(text, m):
+    """True nếu match dùng hậu tố mét 'm' trong ngữ cảnh kích thước (vd '3,5m x 15m', '7m × 6m', 'rộng 2,5m')."""
+    raw = m.group(0).strip().lower()
+    is_bare_m = bool(m.group("mm1")) or (bool(m.group("d1")) and raw.endswith("m"))
+    if not is_bare_m:
+        return False
+    after = text[m.end():m.end() + 10]
+    before = text[max(0, m.start() - 18):m.start()]
+    return bool(_DIM_CTX_AFTER.match(after) or _DIM_CTX_BEFORE.search(before))
+
+
 def extract_prices(text):
     out = []
     for m in PRICE_RE.finditer(text):
+        if _is_dimension_m(text, m):
+            continue
         v = _to_vnd(m)
         if v and 500_000 <= v <= 50_000_000:
             out.append(v)
