@@ -24,6 +24,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like
       "Chrome/124.0.0.0 Safari/537.36")
 
 HTTP_CACHE_TTL = int(os.environ.get("TIMTRO_HTTP_CACHE_TTL", "1200"))          # 20 phút
+HTTP_NEG_CACHE_TTL = int(os.environ.get("TIMTRO_HTTP_NEG_CACHE_TTL", "1800"))   # 30 phút (CHỈ 404)
 HTTP_CACHE_MAX = int(os.environ.get("TIMTRO_HTTP_CACHE_MAX", "120"))           # tối đa 120 trang HTML
 HTTP_MAX_BYTES = int(os.environ.get("TIMTRO_HTTP_MAX_BYTES", str(2 * 1024 * 1024)))  # 2 MB/trang
 CB_FAIL_THRESHOLD = int(os.environ.get("TIMTRO_CB_FAILS", "2"))
@@ -116,6 +117,7 @@ class TTLCache:
 
 GLOBAL_CB = CircuitBreaker()
 GLOBAL_HTTP_CACHE = TTLCache()
+GLOBAL_NEG_CACHE = TTLCache(max_items=200, ttl=HTTP_NEG_CACHE_TTL)
 
 
 # ---------------------------------------------------------------- TẢI TRANG
@@ -150,7 +152,7 @@ class Fetcher:
     retry/backoff/jitter + tôn trọng 429 Retry-After + circuit breaker + LRU cache TTL."""
 
     def __init__(self, min_interval=2.2, timeout=15, respect_robots=True, client=None, sleep=time.sleep,
-                 cb=None, cache=None, allow_hosts=None, validate_dns=True, max_bytes=HTTP_MAX_BYTES, max_retries=2):
+                 cb=None, cache=None, neg_cache=None, allow_hosts=None, validate_dns=True, max_bytes=HTTP_MAX_BYTES, max_retries=2):
         import httpx
         self._httpx = httpx
         self._owns_client = client is None
@@ -161,6 +163,7 @@ class Fetcher:
         self.min_interval, self.respect_robots, self.sleep = min_interval, respect_robots, sleep
         self.cb = cb if cb is not None else GLOBAL_CB
         self.cache = cache if cache is not None else GLOBAL_HTTP_CACHE
+        self.neg_cache = neg_cache if neg_cache is not None else GLOBAL_NEG_CACHE
         self.allow_hosts = allow_hosts if allow_hosts is not None else netsec.ALLOWED_WEB_HOSTS
         self.validate_dns = validate_dns
         self.max_bytes = max_bytes
@@ -258,6 +261,8 @@ class Fetcher:
         cached = self.cache.get(url)
         if cached is not None:
             return Result(200, cached, cached=True)
+        if self.neg_cache.get(url) is not None:
+            return Result(404, "", error="404 (cache)", cached=True)
         if not self.allowed(url):
             self.cb.record_fail(host, "robots.txt không cho phép", immediate=True)
             return Result(disallowed=True, error="robots.txt không cho phép")
@@ -294,6 +299,9 @@ class Fetcher:
                 self.cb.record_ok(host)
                 self.cache.set(url, text)
                 return Result(200, text)
+            if status == 404:
+                # CHỈ negative-cache HTTP 404 (30 phút); KHÔNG cache 403/429/5xx.
+                self.neg_cache.set(url, 404)
             return Result(status, text)
         return Result(error="lỗi mạng")
 
@@ -408,11 +416,23 @@ def _district_units(gu):
 
 
 # ---------------------------------------------------------------- KHAI BÁO TỪNG WEB (mỗi hàm URL trả về nhiều ứng viên, thử lần lượt)
+_CENTRAL_CITIES = frozenset({"ha-noi", "ho-chi-minh", "da-nang", "hai-phong", "can-tho", "hue", "thua-thien-hue"})
+
+
+def _phongtro_prov_slug(province):
+    base = prov_base(province)
+    if base == "thua-thien-hue":
+        base = "hue"
+    return f"tp-{base}" if base in _CENTRAL_CITIES else f"tinh-{base}"
+
+
 def _phongtro(u, page):
-    base, pre, w = prov_base(u["province"]), _kind_prefix(u["full"]), slug(u["name"])
+    """phongtro.vn (đã kiểm chứng thật sau sáp nhập 2025): chỉ dùng tp-{base} cho TP trực thuộc TW, tinh-{base} cho tỉnh khác."""
+    ps = _phongtro_prov_slug(u["province"])
+    pre = _kind_prefix(u["full"])
+    w = slug(_PREFIX_RX.sub("", u["name"]))
     suf = f"-trang-{page}" if page > 1 else ""
-    return [f"https://phongtro.vn/cho-thue-phong-tro-{pre}-{w}-{ps}{suf}" for ps in (f"tp-{base}", f"tinh-{base}", base)] + \
-           [f"https://phongtro.vn/cho-thue-{pre}-{w}-tp-{base}{suf}"]
+    return [f"https://phongtro.vn/cho-thue-phong-tro-{pre}-{w}-{ps}{suf}"]
 
 
 def _muaban(u, page):
@@ -444,8 +464,9 @@ def _p_nhatot(prov, page):
 
 
 def _p_phongtro(prov, page):
-    base, suf = prov_base(prov), (f"-trang-{page}" if page > 1 else "")
-    return [f"https://phongtro.vn/cho-thue-phong-tro-{ps}{suf}" for ps in (f"tp-{base}", f"tinh-{base}")]
+    ps = _phongtro_prov_slug(prov)
+    suf = f"-trang-{page}" if page > 1 else ""
+    return [f"https://phongtro.vn/cho-thue-phong-tro-{ps}{suf}"]
 
 
 def _p_muaban(prov, page):
@@ -573,7 +594,10 @@ def crawl_web_gen(fetcher, site, gu, cfg, dedup, add, log, stop, max_pages=4, no
             yield {"name": province, "full": province, "province": province}, True
 
     good = 0                                                # chỉ số mẫu URL đã chạy được -> thử trước ở đơn vị sau
+    skip_wards = False
     for unit, plevel in plan():
+        if skip_wards and not plevel:
+            continue
         label = unit["name"]
         for pg in range(1, max_pages + 1):
             if stop():
@@ -601,6 +625,9 @@ def crawl_web_gen(fetcher, site, gu, cfg, dedup, add, log, stop, max_pages=4, no
             if not items:
                 if pg == 1:
                     log(f"[{site}] {label}: không đọc được tin ({last.status if last else '?'}).")
+                    # Khi trang phường trả 404 và chưa có dữ liệu nào, chuyển thẳng sang trang cấp tỉnh để tránh dồn nhiều request 404.
+                    if not plevel and not st["produced"] and last is not None and last.status == 404 and spec.get("purls"):
+                        break
                 break
             st["produced"] = True
             new = 0
@@ -634,3 +661,6 @@ def crawl_web_gen(fetcher, site, gu, cfg, dedup, add, log, stop, max_pages=4, no
             log(f"[{site}] {label} - trang {pg}: {len(items)} tin ({new} mới), {cfg['_count']()} tin trong báo cáo")
             if new == 0:
                 break
+        if not plevel and not st["produced"] and last is not None and last.status == 404 and spec.get("purls"):
+            skip_wards = True
+            continue

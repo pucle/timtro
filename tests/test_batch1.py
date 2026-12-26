@@ -62,5 +62,100 @@ class TestBatch1UI(unittest.TestCase):
             b.close()
 
 
+import nguon_web
+
+
+class _FakeResp:
+    def __init__(self, status_code=200, text="", headers=None):
+        self.status_code = status_code
+        self.text = text
+        self.headers = headers or {}
+        self.encoding = "utf-8"
+
+    def iter_bytes(self):
+        yield self.text.encode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class _FakeClient:
+    def __init__(self, handler):
+        self.handler = handler
+        self.calls = []
+
+    def get(self, url, **kw):
+        self.calls.append(url)
+        return self.handler(url)
+
+    def stream(self, method, url, **kw):
+        self.calls.append(url)
+        return self.handler(url)
+
+
+class TestBatch1PhongtroAndCache(unittest.TestCase):
+    def test_item2_negative_cache_404_only_not_403_429_5xx(self):
+        now = [1000.0]
+        cache = nguon_web.TTLCache(max_items=20, ttl=1200, clock=lambda: now[0])
+        neg_cache = nguon_web.TTLCache(max_items=20, ttl=1800, clock=lambda: now[0])
+        seq = {"/404": 404, "/500": 500}
+
+        def handler(url):
+            if url.endswith("/404"):
+                return _FakeResp(404, "")
+            return _FakeResp(500, "")
+
+        client = _FakeClient(handler)
+        f = nguon_web.Fetcher(min_interval=0, respect_robots=False, client=client, sleep=lambda _: None,
+                              cb=nguon_web.CircuitBreaker(), cache=cache, neg_cache=neg_cache,
+                              validate_dns=False, max_retries=0)
+        r1 = f.get("https://phongtro.vn/404")
+        self.assertEqual(r1.status, 404)
+        r2 = f.get("https://phongtro.vn/404")
+        self.assertEqual(r2.status, 404)
+        self.assertTrue(r2.cached)
+        self.assertEqual(client.calls.count("https://phongtro.vn/404"), 1)  # 404 được negative-cache
+        # Sau 30 phút (1801s) phải hết hạn
+        now[0] += 1801.0
+        f.get("https://phongtro.vn/404")
+        self.assertEqual(client.calls.count("https://phongtro.vn/404"), 2)
+        # 500 KHÔNG được negative-cache
+        f.get("https://phongtro.vn/500")
+        f.get("https://phongtro.vn/500")
+        self.assertEqual(client.calls.count("https://phongtro.vn/500"), 2)
+
+    def test_item2_phongtro_uses_single_verified_tp_slug_and_max_1_404(self):
+        urls = nguon_web._phongtro({"province": "Thành phố Hồ Chí Minh", "full": "Phường 14", "name": "14"}, 1)
+        self.assertEqual(urls, ["https://phongtro.vn/cho-thue-phong-tro-phuong-14-tp-ho-chi-minh"])
+        purls = nguon_web._p_phongtro("Đà Nẵng", 1)
+        self.assertEqual(purls, ["https://phongtro.vn/cho-thue-phong-tro-tp-da-nang"])
+
+        # Giả lập mọi ward URL đều 404, chỉ province URL trả 200 -> tối đa 1 request 404!
+        sample_ok = (
+            '<html><body><div class="card"><a href="https://phongtro.vn/cho-thue-phong-tro/11111">Phòng trọ</a>'
+            '<p>2.5 triệu/tháng 20m2 Phường 14, TP.HCM Hôm nay</p></div></body></html>'
+        )
+        n404 = [0]
+
+        def handler(url):
+            if "phuong-" in url:
+                n404[0] += 1
+                return _FakeResp(404, "")
+            return _FakeResp(200, sample_ok)
+
+        client = _FakeClient(handler)
+        f = nguon_web.Fetcher(min_interval=0, respect_robots=False, client=client, sleep=lambda _: None,
+                              cb=nguon_web.CircuitBreaker(), cache=nguon_web.TTLCache(),
+                              neg_cache=nguon_web.TTLCache(), validate_dns=False)
+        gu = {"province": "Thành phố Hồ Chí Minh", "wards": ["14", "15"], "districts": ["Quận 10"]}
+        cfg = {"areas": [{"label": "Bách Khoa", "names": ["14"], "aliases": [], "queries": []}],
+               "keywords": [], "pmin": 1_000_000, "pmax": 4_000_000, "_count": lambda: 0}
+        list(nguon_web.crawl_web_gen(f, "phongtro.vn", gu, cfg, set(), lambda *a: None, lambda *a: None, lambda: False, max_pages=1))
+        self.assertLessEqual(n404[0], 1, f"Expected <=1 404 request, got {n404[0]}: {client.calls}")
+
+
 if __name__ == "__main__":
     unittest.main()
