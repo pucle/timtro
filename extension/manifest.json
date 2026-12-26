@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Tìm Trọ – Kết nối Facebook",
-  "version": "1.0",
-  "description": "Gửi phiên đăng nhập Facebook (nên dùng tài khoản phụ) tới máy chủ Tìm Trọ của bạn.",
-  "permissions": ["cookies", "storage"],
-  "host_permissions": ["*://*.facebook.com/*"],
-  "optional_host_permissions": ["https://*/*", "http://*/*"],
-  "action": {"default_popup": "popup.html", "default_title": "Kết nối Facebook với Tìm Trọ"}
+  "name": "Tìm Trọ – Lấy chữ đang chọn (tùy chọn)",
+  "version": "2.0",
+  "description": "Chỉ chạy khi bạn bấm: lấy phần chữ đang bôi đen trên trang hiện tại để xem trước và sao chép vào Tìm Trọ. Không đọc cookie, mật khẩu hay tin nhắn.",
+  "permissions": ["activeTab", "scripting"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Lấy chữ đang chọn cho Tìm Trọ"
+  }
 }

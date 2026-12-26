@@ -92,6 +92,7 @@ def create_app(data_dir=None, ctx_builder=None, fetcher_factory=None, geo_resolv
         "font-src 'self' https://fonts.gstatic.com; "
         "img-src 'self' data: https://tile.openstreetmap.org https://*.basemaps.cartocdn.com https://*.tile.openstreetmap.org; "
         "connect-src 'self' https://photon.komoot.io; "
+        "manifest-src 'self'; worker-src 'self'; "
         "frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
     )
     _CSP_REPORT = (
@@ -314,6 +315,14 @@ def create_app(data_dir=None, ctx_builder=None, fetcher_factory=None, geo_resolv
         @app.get("/favicon.svg")
         def favicon():
             return FileResponse(STATIC / "favicon.svg", media_type="image/svg+xml")
+
+        @app.get("/manifest.webmanifest")
+        def manifest():
+            return FileResponse(STATIC / "manifest.webmanifest", media_type="application/manifest+json")
+
+        @app.get("/sw.js")
+        def sw():
+            return FileResponse(STATIC / "sw.js", media_type="application/javascript")
 
         app.mount("/assets", StaticFiles(directory=STATIC / "assets"), name="assets")
     else:

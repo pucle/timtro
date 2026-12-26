@@ -1,0 +1,18 @@
+{
+  "name": "Tìm Trọ",
+  "short_name": "Tìm Trọ",
+  "description": "Tìm phòng trọ miễn phí quanh trường, lọc trùng, lưu và so sánh ngay trên trình duyệt.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#eef1f6",
+  "theme_color": "#14202f",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

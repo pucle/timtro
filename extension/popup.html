@@ -1,13 +1,29 @@
-<!doctype html><html lang="vi"><head><meta charset="utf-8"><style>
-body{width:340px;font:14px Segoe UI,Arial,sans-serif;margin:12px;color:#1c1e21}
-h3{margin:0 0 8px}label{display:block;margin:8px 0 3px;font-size:12px;color:#555}
-input{width:100%;box-sizing:border-box;padding:8px;border:1px solid #ccd0d5;border-radius:6px;font-size:14px}
-button{margin-top:12px;width:100%;padding:10px;border:0;border-radius:8px;background:#1f6feb;color:#fff;font-size:15px;cursor:pointer}
-#msg{margin-top:10px;font-size:13px;min-height:18px}.warn{background:#fff3e0;color:#b45f06;padding:7px 9px;border-radius:6px;font-size:12px;margin-bottom:6px}
-</style></head><body>
-<h3>Kết nối Facebook</h3>
-<div class="warn">Hãy đăng nhập bằng <b>tài khoản phụ (clone)</b> trên Chrome này trước. Tiện ích chỉ gửi cookie của facebook.com tới máy chủ bạn nhập bên dưới.</div>
-<label>Địa chỉ máy chủ Tìm Trọ (ví dụ https://timtro-api.onrender.com)</label><input id="server" placeholder="https://...">
-<label>Mã kết nối (hiện trên trang Tìm Trọ)</label><input id="code" maxlength="8" placeholder="ABCD2345">
-<button id="send">Gửi phiên Facebook</button><div id="msg"></div>
-<script src="popup.js"></script></body></html>
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Tìm Trọ – Xem trước</title>
+<style>
+  body{font-family:system-ui,Segoe UI,Arial,sans-serif;width:320px;margin:0;padding:12px;color:#14202f;background:#fff;font-size:13px;line-height:1.45}
+  h3{margin:0 0 6px;font-size:15px}
+  .warn{background:#fff4e5;color:#8a4600;padding:7px 9px;border-radius:8px;margin-bottom:8px;font-size:12px}
+  textarea{width:100%;box-sizing:border-box;border:1px solid #d0d7de;border-radius:8px;padding:7px;font:inherit;font-size:12px;margin:6px 0}
+  .row{display:flex;gap:8px;margin-top:6px}
+  button{flex:1;padding:8px;border:0;border-radius:8px;background:#1f6feb;color:#fff;font-weight:600;cursor:pointer}
+  button.ghost{background:#eef1f6;color:#14202f;border:1px solid #d0d7de}
+  #msg{margin-top:6px;font-size:12px;color:#188038}
+</style>
+</head>
+<body>
+  <h3>Tìm Trọ — Xem trước nội dung</h3>
+  <div class="warn">Chỉ lấy phần chữ bạn đang bôi đen hoặc đang hiển thị khi bạn bấm nút. Không đọc cookie, mật khẩu, tin nhắn. Hãy cân nhắc điều khoản của trang web trước khi dùng (đặc biệt Facebook).</div>
+  <button id="grab" type="button">Đọc chữ đang chọn</button>
+  <label for="preview" style="display:block;margin-top:8px;font-weight:600">Xem trước &amp; sửa trước khi sao chép:</label>
+  <textarea id="preview" rows="7" placeholder="Bôi đen đoạn tin trọ trên trang rồi bấm 'Đọc chữ đang chọn'..."></textarea>
+  <div class="row">
+    <button id="copy" type="button" class="ghost">Sao chép</button>
+  </div>
+  <div id="msg"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

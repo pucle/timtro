@@ -1,22 +1,29 @@
-TÌM TRỌ – TIỆN ÍCH KẾT NỐI FACEBOOK
-====================================
-Hướng dẫn đầy đủ (Windows / macOS / Linux, từng trình duyệt, có bảng xử lý lỗi):
-mở trang Tìm Trọ của bạn rồi vào   <địa chỉ trang>/huong-dan
+TÌM TRỌ — TIỆN ÍCH TÙY CHỌN (MANIFEST V3, BẢN 2.0)
+=====================================================
 
-TÓM TẮT
-1) Giữ NGUYÊN thư mục này (đừng xóa / đổi tên / di chuyển) — trình duyệt đọc trực tiếp từ đây.
-2) Chrome/Edge/Brave/Cốc Cốc/Opera: mở trang tiện ích:
-      chrome://extensions   (Edge: edge://extensions · Brave: brave://extensions · Cốc Cốc: coccoc://extensions · Opera: opera://extensions)
-   -> bật "Developer mode / Chế độ nhà phát triển"
-   -> bấm "Load unpacked / Tải tiện ích đã giải nén"
-   -> chọn THƯ MỤC NÀY (thư mục có file manifest.json nằm ngay bên trong).
-   Firefox: about:debugging#/runtime/this-firefox -> "Load Temporary Add-on" -> chọn file manifest.json.
-3) Đăng nhập Facebook TÀI KHOẢN PHỤ (clone) trên chính trình duyệt đó (không dùng cửa sổ ẩn danh).
-4) Trên trang Tìm Trọ: Kết nối Facebook -> lấy "Địa chỉ trang" và "Mã kết nối" (8 ký tự).
-5) Mở tiện ích (biểu tượng mảnh ghép), nhập 2 giá trị đó, bấm "Gửi phiên Facebook", chọn "Cho phép" khi được hỏi quyền.
-6) Quay lại trang Tìm Trọ -> "Kiểm tra & chẩn đoán".
+1. QUYỀN TỐI THIỂU & AN TOÀN
+- Chỉ xin quyền: activeTab, scripting (KHÔNG xin quyền đọc mọi trang).
+- KHÔNG đọc cookie, mật khẩu, tin nhắn.
+- KHÔNG tự cuộn, tự bấm, tự đăng bài; KHÔNG tải mã từ xa.
+- Chỉ chạy khi chính bạn bấm biểu tượng tiện ích, chỉ đọc đoạn chữ đang bôi đen.
+- Luôn hiện ô xem trước để bạn kiểm tra/sửa trước khi sao chép sang web Tìm Trọ.
 
-LƯU Ý
-- Đừng đăng xuất Facebook trong trình duyệt đó sau khi gửi (đăng xuất làm phiên ở máy chủ mất hiệu lực).
-- Linux dùng Chrome bản Snap/Flatpak: đặt thư mục trong ~/Downloads hoặc ~/Documents.
-- Tiện ích chỉ đọc cookie của facebook.com và chỉ gửi tới địa chỉ bạn nhập, khi bạn bấm nút.
+2. LƯU Ý ĐIỀU KHOẢN FACEBOOK
+- Meta/Facebook cấm thu thập dữ liệu tự động dù đang đăng nhập hay không.
+- "Người dùng tự bấm" không đảm bảo tuyệt đối tránh được hạn chế tài khoản.
+- Cách an toàn nhất là tự copy-paste trực tiếp vào mục "Đã lưu" trên web Tìm Trọ.
+
+3. CÁCH CÀI MIỄN PHÍ (0 ĐỒNG)
+- Microsoft Edge (Edge Add-ons, miễn phí) hoặc Firefox (Firefox Add-ons, miễn phí):
+  Chủ dự án có thể đóng gói thư mục extension/ thành file .zip và nộp lên kho Edge/Firefox (không thu phí).
+- Google Chrome / Brave / Cốc Cốc (tránh phí 5 USD của Chrome Web Store):
+  1) Giải nén thư mục extension/ ra một vị trí cố định.
+  2) Mở chrome://extensions (hoặc edge://extensions / brave://extensions).
+  3) Bật "Chế độ dành cho nhà phát triển" (Developer mode).
+  4) Bấm "Tải tiện ích đã giải nén" (Load unpacked) -> chọn thư mục extension/.
+
+4. CÁCH DÙNG
+  1) Mở trang tin trọ, bôi đen đoạn nội dung tin muốn lưu.
+  2) Bấm biểu tượng tiện ích -> "Đọc chữ đang chọn".
+  3) Kiểm tra/sửa nội dung trong ô xem trước -> bấm "Sao chép".
+  4) Quay lại web Tìm Trọ -> mục "Đã lưu" -> dán vào ô và bấm "Tách thông tin & xem trước".
