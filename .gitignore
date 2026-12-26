@@ -1,8 +1,11 @@
 data/
 ketqua/
 chrome_profile/
+fb_profile/
 __pycache__/
 *.pyc
 .env
 .vercel/
 node_modules/
+*.tmp
+
