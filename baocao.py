@@ -149,6 +149,8 @@ const D=DATA.items,ST=DATA.stats,META=DATA.meta;
 const $=id=>document.getElementById(id);
 const fmt=n=>String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,'.');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeUrl=u=>{const s=String(u||'').trim();try{const x=new URL(s);return(x.protocol==='http:'||x.protocol==='https:')?x.href:''}catch(e){return ''}};
+const safeImg=u=>{const s=String(u||'').trim();return /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(s)?s:safeUrl(s)};
 let fav={};try{fav=JSON.parse(localStorage.getItem('timtro_fav')||'{}')}catch(e){}
 const saveFav=()=>{try{localStorage.setItem('timtro_fav',JSON.stringify(fav))}catch(e){}};
 const key=d=>d.link||('id'+d.id);
@@ -181,27 +183,29 @@ function visible(){
   return r;
 }
 function card(d){
-  const th=d.imgs.length?`<div class="th${d.imgs.length==1?' one':''}">${d.imgs.map(u=>`<img loading="lazy" src="${u}" alt="">`).join('')}</div>`:'<div class="noimg">Không có ảnh</div>';
+  const imgs=(d.imgs||[]).map(safeImg).filter(Boolean);
+  const th=imgs.length?`<div class="th${imgs.length==1?' one':''}">${imgs.map(u=>`<img loading="lazy" src="${esc(u)}" alt="">`).join('')}</div>`:'<div class="noimg">Không có ảnh</div>';
   const sc=d.diem>=75?'hi':d.diem>=55?'mid':'';
   const chips=[`<span class="chip src">${esc(d.nguon_hien)}</span>`,`<span class="chip">${esc(d.loai_phong)}</span>`];
-  if(d.m2)chips.push(`<span class="chip">${d.m2} m²</span>`);
-  if(d.km!=null)chips.push(`<span class="chip km">~${d.km} km tới tâm</span>`);
+  if(d.m2)chips.push(`<span class="chip">${esc(d.m2)} m²</span>`);
+  if(d.km!=null)chips.push(`<span class="chip km">~${esc(d.km)} km tới tâm</span>`);
   if(d.tuoi)chips.push(`<span class="chip new">${esc(d.tuoi)}</span>`);
-  if(d.so_nguon>1)chips.push(`<span class="chip">đăng ${d.so_nguon} nơi</span>`);
+  if(d.so_nguon>1)chips.push(`<span class="chip">đăng ${esc(d.so_nguon)} nơi</span>`);
   const util=['dien','nuoc','net','coc'].filter(k=>d[k]).map(k=>({dien:'Điện',nuoc:'Nước',net:'Mạng',coc:''}[k]+(k==='coc'?'':' ')+d[k])).join(' · ');
-  const ph=(d.sdt||'').split(',').filter(x=>x.trim()).map(p=>`<a href="tel:${esc(p.trim())}">${esc(p.trim())}</a>`).join(', ');
-  const oth=(d.links_khac||[]).map(o=>`<a href="${esc(o.link)}" target="_blank" rel="noopener">${esc(o.nguon||'link')}</a>`).join(' · ');
-  return '<div class="card" data-id="'+d.id+'">'+th+`<div class="body"><div class="top"><span class="price">${esc(d.gia)} đ</span><span class="score ${sc}" title="${esc(Object.entries(d.diem_ct||{}).map(e=>e[0]+': '+e[1]).join(' · '))}">${d.diem}</span><button class="star" data-k="${esc(key(d))}" title="Yêu thích">${fav[key(d)]?'★':'☆'}</button></div>`
+  const ph=(d.sdt||'').split(',').filter(x=>x.trim()).map(p=>{const digits=p.replace(/[^\d+]/g,'');return digits?`<a href="tel:${esc(digits)}">${esc(p.trim())}</a>`:esc(p.trim())}).join(', ');
+  const oth=(d.links_khac||[]).map(o=>{const u=safeUrl(o.link);return u?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(o.nguon||'link')}</a>`:''}).filter(Boolean).join(' · ');
+  const mainLk=safeUrl(d.link);
+  return '<div class="card" data-id="'+esc(d.id)+'">'+th+`<div class="body"><div class="top"><span class="price">${esc(d.gia)} đ</span><span class="score ${sc}" title="${esc(Object.entries(d.diem_ct||{}).map(e=>e[0]+': '+e[1]).join(' · '))}">${esc(d.diem)}</span><button class="star" data-k="${esc(key(d))}" title="Yêu thích">${fav[key(d)]?'★':'☆'}</button></div>`
    +`<div class="chips">${chips.join('')}</div><div class="area">${esc(d.noi||d.khu_vuc)}${d.gan&&d.gan!==d.noi?' · gần '+esc(d.gan):''}</div><div class="addr">${esc(d.dia_chi)||'(chưa rõ địa chỉ)'}</div>`
    +(d.tieu_de?`<div class="addr" style="font-weight:500">${esc(d.tieu_de)}</div>`:'')
    +(util?`<div class="util">${esc(util)}</div>`:'')+(d.tien_ich.length?`<div class="tags">${d.tien_ich.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>`:'')
    +(d.uu_diem.length?`<div class="util" style="color:var(--ok)">＋ ${esc(d.uu_diem.join(' · '))}</div>`:'')
    +(d.nhuoc_diem.length?`<div class="util" style="color:var(--warn)">− ${esc(d.nhuoc_diem.join(' · '))}</div>`:'')
    +d.canh_bao.map(w=>`<div class="warn">⚠ ${esc(w)}</div>`).join('')+`<div class="txt">${esc(d.noi_dung)}</div>`+(ph?`<div class="phone">☎ ${ph}</div>`:'')
-   +`<div class="links">${d.link?`<a href="${esc(d.link)}" target="_blank" rel="noopener">▶ ${lkLabel(d)} ↗</a>`:'<span class="other">Chưa lấy được link chính xác'+(d.nhom?' · nhóm: '+esc(d.nhom):'')+'</span>'}${d.lat!=null?'<button class="loc" data-id="'+d.id+'">📍 Bản đồ</button>':''}</div>`
+   +`<div class="links">${mainLk?`<a href="${esc(mainLk)}" target="_blank" rel="noopener noreferrer">▶ ${lkLabel(d)} ↗</a>`:'<span class="other">Chưa lấy được link chính xác'+(d.nhom?' · nhóm: '+esc(d.nhom):'')+'</span>'}${d.lat!=null?'<button class="loc" data-id="'+esc(d.id)+'">📍 Bản đồ</button>':''}</div>`
    +(oth?`<div class="other">Cũng đăng ở: ${oth}</div>`:'')+`</div></div>`;
 }
-function row(d){return `<tr data-id="${d.id}"><td>${d.diem}</td><td><b>${esc(d.gia)}</b></td><td>${d.m2||''}</td><td>${esc(d.noi||d.khu_vuc)}${d.km!=null?'<br><small>~'+d.km+' km</small>':''}</td><td>${esc(d.dia_chi)}</td><td>${esc(d.sdt)}</td><td>${esc(d.nguon_hien)}</td><td>${esc(d.tuoi)}</td><td>${d.link?`<a href="${esc(d.link)}" target="_blank" rel="noopener">${d.link_kind==='comment'?'Bình luận':'Mở'} ↗</a>`:''}</td></tr>`}
+function row(d){const u=safeUrl(d.link);return `<tr data-id="${esc(d.id)}"><td>${esc(d.diem)}</td><td><b>${esc(d.gia)}</b></td><td>${esc(d.m2||'')}</td><td>${esc(d.noi||d.khu_vuc)}${d.km!=null?'<br><small>~'+esc(d.km)+' km</small>':''}</td><td>${esc(d.dia_chi)}</td><td>${esc(d.sdt)}</td><td>${esc(d.nguon_hien)}</td><td>${esc(d.tuoi)}</td><td>${u?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${d.link_kind==='comment'?'Bình luận':'Mở'} ↗</a>`:''}</td></tr>`}
 let map=null,layer=null,markers={};
 function colorFor(p){const lo=ST.min||0,hi=ST.max||1,t=hi>lo?(p-lo)/(hi-lo):0;const c=t<.5?[24+(249-24)*t*2,128+(171-128)*t*2,56+(0-56)*t*2]:[249+(217-249)*(t-.5)*2,171+(48-171)*(t-.5)*2,0+(37-0)*(t-.5)*2];return 'rgb('+c.map(Math.round).join(',')+')'}
 function initMap(){
@@ -218,14 +222,15 @@ function initMap(){
   useTiles();
   if(META.center){L.marker(META.center).addTo(map).bindPopup('<b>'+esc(META.center_name||'Tâm khu vực')+'</b>');if(META.radius)L.circle(META.center,{radius:META.radius*1000,color:'#1f6feb',fillOpacity:.05}).addTo(map)}
   layer=L.layerGroup().addTo(map);
-  if(!withPos.length){$('mapw').insertAdjacentHTML('beforeend','<div class="mapnote" style="position:absolute;top:40px">Chưa có tin nào nhận ra được đường/khu cụ thể để vẽ lên bản đồ.</div>')}
+  if(!withPos.length){const mn=document.createElement('div');mn.className='mapnote';mn.style.cssText='position:absolute;top:40px';mn.textContent='Chưa có tin nào nhận ra được đường/khu cụ thể để vẽ lên bản đồ.';$('mapw').appendChild(mn)}
 }
 function drawMap(list){
   if(!map)return;layer.clearLayers();markers={};const pts=[];
   list.filter(d=>d.lat!=null).forEach((d,i)=>{
     const j=((d.id*37)%100)/100-.5,k=((d.id*53)%100)/100-.5;const ll=[d.lat+j*0.0016,d.lon+k*0.0016];pts.push(ll);
     const m=L.circleMarker(ll,{radius:9,color:'#fff',weight:2,fillColor:colorFor(d.gia_so),fillOpacity:.95}).addTo(layer);
-    m.bindPopup(`<b>${esc(d.gia)} đ</b> · điểm ${d.diem}<br>${esc(d.dia_chi||d.vi_tri||'')}${d.link?`<br><a href="${esc(d.link)}" target="_blank" rel="noopener">${lkLabel(d)} ↗</a>`:''}`);
+    const u=safeUrl(d.link);
+    m.bindPopup(`<b>${esc(d.gia)} đ</b> · điểm ${esc(d.diem)}<br>${esc(d.dia_chi||d.vi_tri||'')}${u?`<br><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${lkLabel(d)} ↗</a>`:''}`);
     m.on('click',()=>focusCard(d.id));markers[d.id]=m;
   });
 }
@@ -262,10 +267,13 @@ def listing_json(r, run_dir):
                                        r.get("sdt", ""), r.get("noi_dung", ""), r.get("gia", ""), r.get("nhom", "")]).lower()
     nguon = r.get("nguon", "Facebook")
     link, link_kind = fblink.resolve(r)
+    import netsec
+    link = netsec.safe_href(link)
     others = []
     for o in r.get("links_khac", []):
         u = o.get("link", "")
         u = fblink.clean_link(u) if "facebook.com" in u else u
+        u = netsec.safe_href(u)
         if u:
             others.append({"nguon": o.get("nguon"), "link": u})
     return {

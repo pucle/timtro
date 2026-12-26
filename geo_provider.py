@@ -14,12 +14,17 @@ Photon (photon.komoot.io, dữ liệu OpenStreetMap, không cần key; đổi b�
 import os
 import threading
 import time
+from collections import OrderedDict
 
 import httpx
 
+import netsec
+
 TTL = 24 * 3600
+MAX_CACHE = 400
+MAX_GEO_BYTES = 2 * 1024 * 1024
 _nom_down = [0.0]          # thời điểm (time.time) mà Nominatim được thử lại sau khi bị từ chối
-_cache, _lock, _last = {}, threading.Lock(), [0.0]
+_cache, _lock, _last = OrderedDict(), threading.Lock(), [0.0]
 
 
 class GeoError(Exception):
@@ -96,27 +101,38 @@ def _ua():
     return "timtro-web/3.0 (+tim-phong-tro" + (f"; {c['email']}" if c["email"] else "") + ")"
 
 
-def _get(url, params=None, headers=None, timeout=15, throttle=False, client=None):
+def _get(url, params=None, headers=None, timeout=12, throttle=False, client=None):
+    ok, reason = netsec.validate_url(url, allow_hosts=netsec.ALLOWED_GEO_HOSTS)
+    if not ok:
+        raise GeoError(f"URL bản đồ không được phép: {reason}")
     key = (url, tuple(sorted((params or {}).items())))
     now = time.time()
     with _lock:
         hit = _cache.get(key)
         if hit and now - hit[0] < TTL:
+            _cache.move_to_end(key)
             return hit[1]
-        if throttle:                                  # Nominatim công cộng: tối đa ~1 yêu cầu/giây
-            wait = _last[0] + 1.1 - now
+        if throttle:                                  # Nominatim công cộng: tối đa ~1 yêu cầu/giây cho CẢ ứng dụng
+            wait = _last[0] + 1.15 - now
             if wait > 0:
                 time.sleep(wait)
             _last[0] = time.time()
     try:
         r = (client or httpx).get(url, params=params, headers={"User-Agent": _ua(), "Accept-Language": "vi", **(headers or {})},
-                                  timeout=timeout)
+                                  timeout=timeout, follow_redirects=False)
         r.raise_for_status()
+        if len(r.content) > MAX_GEO_BYTES:
+            raise GeoError("Phản hồi dịch vụ bản đồ quá lớn.")
         data = r.json()
+    except GeoError:
+        raise
     except Exception as e:  # noqa
         raise GeoError(f"Không gọi được dịch vụ bản đồ: {str(e)[:100]}")
     with _lock:
         _cache[key] = (time.time(), data)
+        _cache.move_to_end(key)
+        while len(_cache) > MAX_CACHE:
+            _cache.popitem(last=False)
     return data
 
 

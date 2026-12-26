@@ -9,7 +9,10 @@ import geo_provider
 
 NAME_RX = re.compile(r"(?:Quận|quận|QUẬN|Q\.\s?|Huyện|huyện|HUYỆN|Thị xã|thị xã)\s*(\d{1,2}|[A-ZÀ-Ỹ][a-zà-ỹ]+(?:\s[A-ZÀ-Ỹ][a-zà-ỹ]+)?)")
 MARGIN_KM = 2.0
-MAX_LOOKUPS = 25
+# Không geocode hàng loạt lên Nominatim công cộng: mặc định chỉ dùng cache (0 lookup mới).
+# Chủ máy có tự dựng Nominatim hoặc API riêng có thể đặt TIMTRO_FAR_LOOKUPS=10.
+import os as _os
+MAX_LOOKUPS = int(_os.environ.get("TIMTRO_FAR_LOOKUPS", "0"))
 
 
 class FarDistrict:

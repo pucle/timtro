@@ -106,23 +106,35 @@ def nearby_wards(lat, lon, radius_km):
 _LATLON = re.compile(r"^\s*(-?\d{1,2}\.\d+)\s*[,;\s]\s*(-?\d{2,3}\.\d+)\s*$")
 
 
+_CACHE_MEM = None
+_NOM_LAST = [0.0]
+
+
+def _load_cache_mem():
+    global _CACHE_MEM
+    if _CACHE_MEM is None:
+        try:
+            _CACHE_MEM = json.loads(CACHE.read_text(encoding="utf-8"))
+        except Exception:
+            _CACHE_MEM = {}
+    return _CACHE_MEM
+
+
 def _cache_get(key):
     with _CACHE_LOCK:
-        try:
-            v = json.loads(CACHE.read_text(encoding="utf-8")).get(key)
-            return [tuple(x) for x in v] if v is not None else None
-        except Exception:
-            return None
+        v = _load_cache_mem().get(key)
+        return [tuple(x) for x in v] if v is not None else None
 
 
 def _cache_put(key, val):
     with _CACHE_LOCK:
         try:
-            try:
-                cache = json.loads(CACHE.read_text(encoding="utf-8"))
-            except Exception:
-                cache = {}
+            cache = _load_cache_mem()
             cache[key] = val
+            # Giới hạn kích thước cache để tránh phình RAM/disk
+            if len(cache) > 2000:
+                for old_k in list(cache.keys())[: len(cache) - 2000]:
+                    cache.pop(old_k, None)
             CACHE.parent.mkdir(parents=True, exist_ok=True)
             tmp = CACHE.with_suffix(".tmp")
             tmp.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
@@ -157,11 +169,14 @@ def _is_ssl_error(e):
 
 
 def _http_json(url, data=None, timeout=70, insecure_ok=False):
-    """GET/POST JSON. Lỗi chứng chỉ SSL: thử lần lượt các kho chứng chỉ; chỉ khi insecure_ok (dữ liệu bản đồ công khai, không gửi thông tin
-    cá nhân) và vẫn lỗi mới bỏ qua việc xác thực chứng chỉ. Đặt TIMTRO_SSL_STRICT=1 để không bao giờ bỏ qua."""
+    """GET/POST JSON an toàn: luôn xác thực TLS (trừ khi TIMTRO_ALLOW_INSECURE_SSL=1) và chặn SSRF."""
+    import netsec
+    ok, reason = netsec.validate_url(url, allow_hosts=netsec.ALLOWED_GEO_HOSTS)
+    if not ok:
+        raise RuntimeError(f"URL bản đồ không được phép: {reason}")
     last = None
     ctxs = _ssl_contexts()
-    if insecure_ok and os.environ.get("TIMTRO_SSL_STRICT", "") not in ("1", "true"):
+    if insecure_ok and os.environ.get("TIMTRO_ALLOW_INSECURE_SSL", "") == "1":
         bad = ssl.create_default_context()
         bad.check_hostname, bad.verify_mode = False, ssl.CERT_NONE
         ctxs.append(bad)
@@ -169,7 +184,10 @@ def _http_json(url, data=None, timeout=70, insecure_ok=False):
         req = urllib.request.Request(url, data=data, headers=_ua_headers())
         try:
             with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
-                return json.loads(r.read().decode("utf-8"))
+                raw = r.read(5 * 1024 * 1024 + 1)
+                if len(raw) > 5 * 1024 * 1024:
+                    raise RuntimeError("phản hồi dịch vụ bản đồ quá lớn")
+                return json.loads(raw.decode("utf-8"))
         except Exception as e:  # noqa
             last = e
             if _is_ssl_error(e):

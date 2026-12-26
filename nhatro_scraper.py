@@ -1049,6 +1049,7 @@ def summarize_states(states):
 
 
 def save_rejected(states, run_dir):
+    import netsec
     rows = [v[1] for v in states.values() if v[1] and v[0] != "khong_co_gia"][:1500]
     if not rows or not run_dir:
         return None
@@ -1056,7 +1057,7 @@ def save_rejected(states, run_dir):
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=["ly_do", "gia_tim_thay", "nhom", "link", "noi_dung"])
         w.writeheader()
-        w.writerows(rows)
+        w.writerows(netsec.csv_safe_row(r) for r in rows)
     return path
 
 
@@ -1768,20 +1769,21 @@ def export(results, run_dir=None, meta=None, make_zip=False):
     fields = ["id", "diem", "nguon", "loai", "loai_phong", "gia", "m2", "khu_vuc", "gan", "km", "dia_chi", "sdt", "nhom",
               "tuoi", "dien", "nuoc", "net", "coc", "tien_ich", "canh_bao", "so_nguon", "link", "links_khac", "tieu_de",
               "noi_dung", "file_anh"]
+    import netsec
     with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=fields)
         w.writeheader()
         for r in rows:
-            w.writerow({"id": r["id"], "diem": r["diem"], "nguon": r.get("nguon", "Facebook"), "loai": r["loai"],
+            w.writerow(netsec.csv_safe_row({"id": r["id"], "diem": r["diem"], "nguon": r.get("nguon", "Facebook"), "loai": r["loai"],
                         "loai_phong": r.get("loai_phong", ""), "gia": r["gia"], "m2": r.get("m2") or "",
                         "khu_vuc": r.get("khu_vuc", ""), "gan": r.get("gan", ""), "km": r.get("km", ""),
                         "dia_chi": r["dia_chi"], "sdt": r["sdt"], "nhom": r.get("nhom", ""), "tuoi": r.get("tuoi", ""),
                         "dien": r.get("dien", ""), "nuoc": r.get("nuoc", ""), "net": r.get("net", ""), "coc": r.get("coc", ""),
                         "tien_ich": "; ".join(r.get("tien_ich", [])), "canh_bao": "; ".join(r.get("canh_bao", [])),
-                        "so_nguon": r.get("so_nguon", 1), "link": r["link"],
-                        "links_khac": " | ".join(o["link"] for o in r.get("links_khac", [])),
+                        "so_nguon": r.get("so_nguon", 1), "link": netsec.safe_href(r["link"]),
+                        "links_khac": " | ".join(netsec.safe_href(o["link"]) for o in r.get("links_khac", []) if netsec.safe_href(o["link"])),
                         "tieu_de": r.get("tieu_de", ""), "noi_dung": r.get("noi_dung", ""),
-                        "file_anh": " | ".join(r.get("anh", []))})
+                        "file_anh": " | ".join(r.get("anh", []))}))
 
     baocao.export_html(rows, stats, meta, run_dir, html_path)
     pdf_path, pdf_err = None, None
