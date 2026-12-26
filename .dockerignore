@@ -1,6 +1,7 @@
 data/
 ketqua/
 chrome_profile/
+fb_profile/
 __pycache__/
 *.pyc
 .git/
