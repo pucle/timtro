@@ -35,11 +35,11 @@ NEG = {
 CORE_FLAGS = ["khep_kin", "gac_xep", "dieu_hoa", "nong_lanh", "gio_tu_do", "khong_chung_chu", "nuoi_thu", "de_xe"]
 
 LOAI_RULES = [("Homestay/Khách sạn", r"\b(?:homestay|home stay|khach san|hotel|resort|nha nghi|airbnb|villa|biet thu|thue theo ngay|dat phong theo ngay|phong theo ngay|gia theo dem)\b"),
-              ("Mặt bằng/Văn phòng", r"\b(?:mat bang|van phong|kho xuong|kho|cua hang|shophouse|kiot|ki ot|mb kinh doanh)\b|\bthue dat(?!\s+diem)\b"),
-              ("Bán/Sang nhượng", r"\b(?:can ban|ban nha|ban dat|ban can ho|ban gap|chuyen nhuong|sang nhuong|sang quan|dang ban|gia ban)\b"),
+              ("Mặt bằng/Văn phòng", r"\b(?:mat bang|van phong|kho xuong|kho|cua hang|shophouse|kiot|ki ot|mb kinh doanh|showroom|hop tac kinh doanh|kinh doanh sam uat|sieu thi mini)\b|\bthue dat(?!\s+diem)\b"),
+              ("Bán/Sang nhượng", r"\b(?:can ban|(?<!co )ban nha|ban dat|ban lo|ban lo goc|ban can ho|ban gap|chuyen nhuong|sang nhuong|sang quan|dang ban|gia ban)\b"),
               ("Ở ghép", r"\b(?:o ghep|roommate|room mate|sleepbox|1 slot|slot|ktx|ky tuc xa)\b"),
               ("CHDV/chung cư mini", r"\b(?:chung cu mini|ccmn|can ho mini|can ho dich vu|chdv|studio)\b"),
-              ("Nguyên căn", r"\b(?:nguyen can|nha nguyen)\b")]
+              ("Nguyên căn", r"\b(?:nguyen can|nha nguyen|nhanguyencan)\b")]
 # căn hộ / chung cư thường: xét riêng (tránh nhầm "phòng trọ gần chung cư ...")
 _CAN_HO = re.compile(r"can ho|chung cu|\b\d\s*pn\b|\d\s*phong ngu|vinhomes|masteri|sunrise|saigon pearl|the sun avenue|orchard|celadon")
 _TRO = re.compile(r"phong tro|nha tro|phong khep kin|o ghep|sinh vien|chdv|mini|dich vu|cho thue phong|phong cho thue|pass phong")
@@ -214,11 +214,20 @@ def phan_tich_tin(r):
         r["nhuoc_diem"].append("Ở chung chủ")
     r["loai_phong"] = loai_hinh_cua(low)
     area_vals = []
+    area_all = []
+    _sub_area = re.compile(r"(?:gác(?:\s+lửng|\s+xép)?|gac(?:\s+lung|\s+xep)?|tổng(?:\s+dt|\s+diện tích)?|tong(?:\s+dt|\s+dien tich)?|ban công|ban cong|lô gia|sân(?:\s+phơi|\s+thượng)?)\s*[:：\-]?\s*$", re.I)
     area_blob = (r.get("dien_tich", "") + " " + text + " " + r.get("tieu_de", "")).lower().replace("²", "2").replace("mét vuông", "m2").replace("met vuong", "m2")
     for mm in re.finditer(r"(\d{1,3}(?:[.,]\d)?)\s*m2\b", area_blob):
         v = _num(mm.group(1))
-        if 6 <= v <= 300 and all(abs(v - x) > 0.1 for x in area_vals):
-            area_vals.append(v)
+        if 6 <= v <= 300:
+            if all(abs(v - x) > 0.1 for x in area_all):
+                area_all.append(v)
+            if _sub_area.search(area_blob[max(0, mm.start() - 22):mm.start()]):
+                continue
+            if all(abs(v - x) > 0.1 for x in area_vals):
+                area_vals.append(v)
+    if not area_vals:
+        area_vals = area_all
     if not area_vals and r.get("dien_tich"):
         mm = re.search(r"(\d{1,3}(?:[.,]\d)?)", r["dien_tich"])
         if mm:

@@ -219,7 +219,7 @@ PRICE_RE = re.compile(
     (?<![\d.,])
     (?:
         (?P<r1>\d{1,2})\s*(?:triệu|trieu|tr|củ)\s*rưỡi
-      | (?P<m1>\d{1,2})\s*(?:triệu|trieu|tr|củ)(?![a-zà-ỹ])\s*(?P<m2>\d{1,3})?(?!\d)
+      | (?P<m1>\d{1,2})\s*(?:triệu|trieu|tr|củ)(?![a-zà-ỹ])(?:\s*(?P<m2>\d{1,3})(?!\d|\s*(?:m2|m²|m\b|k\b|người|nguoi|phòng|phong|tầng|tang|lầu|lau|wc|pn|tháng|thang|ngày|ngay|đêm|dem|giờ|gio|tr\b|triệu|trieu|củ|chục|x\b|×)))?
       | (?P<mm1>\d{1,2})m(?P<mm2>[013-9]\d{0,2})?(?![\w²])
       | (?P<d1>\d{1,2}[.,]\d{1,2})\s*(?:triệu|trieu|tr|củ|m)(?![\w²])
       | (?P<kd>\d{1,2}[.,]\d{3})\s*k\b
@@ -265,21 +265,39 @@ def _to_vnd(m):
 
 
 _DIM_CTX_AFTER = re.compile(r"^\s*[x×*]\s*\d")
-_DIM_CTX_BEFORE = re.compile(r"(?i)(?:[x×*]\s*|(?:dt|diện tích|rộng|dài|ngang|sâu|kích thước|mặt tiền|kt)\s*[:：\-]?\s*)$")
+_DIM_CTX_BEFORE = re.compile(r"(?i)(?:[x×*]\s*|(?:dt|diện tích|rộng|dài|ngang|sâu|cao|kích thước|mặt tiền|kt|cách|đường|hẻm|ngõ|lộ giới|tầm)(?:\s+[^\d\n]{0,14})?\s*[:：\-]?\s*)$")
+_AREA_BEFORE_BARE_M = re.compile(r"(?i)(?:phòng|khép kín|studio|căn hộ|nhà|sử dụng|dtsd)[^\d\n]{0,14}$")
+_DISCOUNT_BEFORE = re.compile(r"(?i)(?:giảm(?:\s+(?:hơn|tới|đến|mạnh|ngay|trực tiếp|được|còn))?\s*|giảm.{0,24}\btừ\s*)$")
+_OLD_PRICE_AFTER = re.compile(r"^\s*xuống\b", re.I)
+_RANGE_PRICE_RE = re.compile(r"(?i)(?<![\d.,])(\d{1,2}(?:[.,]\d{1,2})?)\s*(?:triệu|trieu|tr|củ)?\s*(?:-|–|->|→|~|đến|tới)\s*(\d{1,2}(?:[.,]\d{1,2})?)\s*(?:triệu|trieu|tr|củ)(?![a-zà-ỹ])")
 
 
 def _is_dimension_m(text, m):
-    """True nếu match dùng hậu tố mét 'm' trong ngữ cảnh kích thước (vd '3,5m x 15m', '7m × 6m', 'rộng 2,5m')."""
+    """True nếu match dùng hậu tố mét 'm' trong ngữ cảnh kích thước/khoảng cách/diện tích (vd '3,5m x 15m', 'cách 50m', 'phòng 25m')."""
     raw = m.group(0).strip().lower()
     is_bare_m = bool(m.group("mm1")) or (bool(m.group("d1")) and raw.endswith("m"))
     if not is_bare_m:
         return False
     after = text[m.end():m.end() + 10]
-    before = text[max(0, m.start() - 18):m.start()]
-    return bool(_DIM_CTX_AFTER.match(after) or _DIM_CTX_BEFORE.search(before))
+    before = text[max(0, m.start() - 26):m.start()]
+    if _DIM_CTX_AFTER.match(after) or _DIM_CTX_BEFORE.search(before):
+        return True
+    if m.group("mm1") and not m.group("mm2"):
+        num_m = m.group("mm1")
+        if _AREA_BEFORE_BARE_M.search(before):
+            return True
+        if re.search(rf"(?i)\b{re.escape(num_m)}\s*m[2²]\b", text):
+            return True
+    return False
 
 
-_NON_MONTHLY_AFTER = re.compile(r"^\s*(?:(?:-|–|~|đến|tới)\s*\d+(?:[.,]\d+)?\s*(?:triệu|trieu|tr|củ|k)?\s*\d{0,3}\s*)?(?:/\s*(?:đêm|dem|ngày|ngay|giờ|gio|h\b)|(?:theo\s+(?:đêm|ngày|giờ))|(?:usd|\$|đô\b|eur\b))", re.I)
+def _is_discount_price(text, m):
+    before = text[max(0, m.start() - 40):m.start()]
+    after = text[m.end():m.end() + 14]
+    return bool(_DISCOUNT_BEFORE.search(before) or _OLD_PRICE_AFTER.match(after))
+
+
+_NON_MONTHLY_AFTER = re.compile(r"^\s*\d{0,3}\s*(?:(?:-|–|~|đến|tới)\s*\d+(?:[.,]\d+)?\s*(?:triệu|trieu|tr|củ|k)?\s*\d{0,3}\s*)?(?:/\s*(?:đêm|dem|ngày|ngay|giờ|gio|h\b)|(?:theo\s+(?:đêm|ngày|giờ))|(?:usd|\$|đô\b|eur\b))", re.I)
 
 
 def _is_non_monthly_price(text, m):
@@ -300,15 +318,31 @@ def _is_furniture_price(text, m):
 
 
 def extract_prices(text):
-    out = []
+    hits = []
+    covered = []
+    for m in _RANGE_PRICE_RE.finditer(text):
+        covered.append((m.start(), m.end()))
+        if _is_non_monthly_price(text, m) or _is_furniture_price(text, m) or _is_discount_price(text, m):
+            continue
+        v1 = int(round(float(m.group(1).replace(",", ".")) * 1_000_000))
+        v2 = int(round(float(m.group(2).replace(",", ".")) * 1_000_000))
+        if 500_000 <= v1 <= 50_000_000 and 500_000 <= v2 <= 50_000_000:
+            hits.append((m.start(), v1))
+            hits.append((m.start() + 1, v2))
+
+    def _in_covered(pos):
+        return any(s <= pos < e for s, e in covered)
+
     for m in PRICE_RE.finditer(text):
-        if _is_dimension_m(text, m) or _is_non_monthly_price(text, m) or _is_furniture_price(text, m):
+        if _in_covered(m.start()):
+            continue
+        if _is_dimension_m(text, m) or _is_non_monthly_price(text, m) or _is_furniture_price(text, m) or _is_discount_price(text, m):
             continue
         v = _to_vnd(m)
         if v and 500_000 <= v <= 50_000_000:
-            out.append(v)
+            hits.append((m.start(), v))
     for m in CTX_PRICE_RE.finditer(text):
-        if CTX_BAD_GAP.search(m.group("gap")):
+        if _in_covered(m.start("num")) or CTX_BAD_GAP.search(m.group("gap")):
             continue
         num = m.group("num")
         if re.fullmatch(r"\d{1,2}[.,]\d{3}", num):
@@ -316,8 +350,9 @@ def extract_prices(text):
         else:
             v = int(round(float(num.replace(",", ".")) * 1_000_000))   # 3,8 -> 3.800.000
         if 500_000 <= v <= 50_000_000:
-            out.append(v)
-    return out
+            hits.append((m.start("num"), v))
+    hits.sort(key=lambda x: x[0])
+    return [v for _, v in hits]
 
 
 PHONE_RE = re.compile(r"(?<![\d.])(?:\+?84|0)[\s.\-]?\d(?:[\s.\-]?\d){8,9}(?!\d)")
