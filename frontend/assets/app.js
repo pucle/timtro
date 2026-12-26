@@ -2,6 +2,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeUrl = u => { const s = String(u || '').trim(); try { const x = new URL(s); return (x.protocol === 'http:' || x.protocol === 'https:') ? x.href : ''; } catch (e) { return ''; } };
 const CONF = window.TIMTRO_CONFIG || {};
 const API = String(CONF.API_BASE || '').replace(/\/$/, '');
 const BACKEND = String(CONF.BACKEND_URL || '').replace(/\/$/, '') || location.origin;   // nơi chứa báo cáo / tiện ích
@@ -112,8 +113,9 @@ $('wardchips').addEventListener('click', e => {
 });
 $('radius').addEventListener('input', () => { $('radlabel').textContent = radius() + ' km'; drawCircle(); scheduleResolve(); });
 
-// ---- tìm địa điểm: máy chủ (có cache) -> Nominatim -> Photon gọi THẲNG từ trình duyệt (IP của bạn không bị chặn như IP máy chủ dùng chung)
+// ---- tìm địa điểm: cache phía client + Photon/backend; KHÔNG gọi Nominatim công cộng theo từng phím gõ (tuân thủ chính sách OSM).
 const VN_BBOX = '102.1,8.1,109.6,23.5';
+const GEO_CACHE = new Map();
 function provFromDisplay(display) {
   const parts = String(display || '').split(',').map(x => x.trim()).filter(x => x && !/^\d+$/.test(x) && !/^Việt Nam$/i.test(x));
   return parts.length > 1 ? parts[parts.length - 1] : '';
@@ -123,10 +125,6 @@ async function fetchJson(url, ms) {
   try { const r = await fetch(url, { signal: ac.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); } finally { clearTimeout(t); }
 }
 const demoteProvince = list => list.sort((x, y) => (x.rank <= 12 ? 1 : 0) - (y.rank <= 12 ? 1 : 0));
-async function nominatimDirect(q) {
-  const d = await fetchJson('https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=vn&limit=10&accept-language=vi&q=' + encodeURIComponent(q));
-  return demoteProvince(d.map(r => ({ name: r.name || String(r.display_name).split(',')[0], display: r.display_name, lat: +r.lat, lon: +r.lon, rank: +r.place_rank || 30 }))).slice(0, 8);
-}
 async function photonDirect(q) {
   const d = await fetchJson('https://photon.komoot.io/api/?limit=10&bbox=' + VN_BBOX + '&q=' + encodeURIComponent(q));
   const RK = { country: 4, state: 8, county: 12, city: 16, district: 18, locality: 20, street: 26, house: 30 };
@@ -136,30 +134,43 @@ async function photonDirect(q) {
     return { name: p.name || p.street || q, display: parts.join(', '), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], rank: ['amenity', 'tourism', 'leisure', 'building', 'shop', 'office'].indexOf(p.osm_key) >= 0 ? 30 : (RK[p.type] || 22) };
   })).slice(0, 8);
 }
-async function searchPlaces(q) {
-  try { const d = await api('/api/geo/search?q=' + encodeURIComponent(q)); return d.results || []; } catch (e) { /* thử cách khác */ }
-  try { return await nominatimDirect(q); } catch (e) { /* thử cách khác */ }
-  return await photonDirect(q);
+async function searchPlaces(q, allowBackend) {
+  const key = q.trim().toLowerCase();
+  if (GEO_CACHE.has(key)) return GEO_CACHE.get(key);
+  let res = null;
+  if (allowBackend) {
+    try { const d = await api('/api/geo/search?q=' + encodeURIComponent(q)); res = d.results || []; } catch (e) { res = null; }
+  }
+  if (!res || !res.length) {
+    res = await photonDirect(q);
+  }
+  if (res && res.length) {
+    if (GEO_CACHE.size > 60) GEO_CACHE.delete(GEO_CACHE.keys().next().value);
+    GEO_CACHE.set(key, res);
+  }
+  return res || [];
 }
 let searchSeq = 0, activeIdx = -1;
 function showSuggest(html, results) { const ul = $('suggest'); ul.innerHTML = html; ul._r = results || []; ul.hidden = false; activeIdx = -1; }
-async function doSearch() {
+async function doSearch(explicit) {
   const q = $('q').value.trim(), seq = ++searchSeq;
   if (q.length < 3) { $('suggest').hidden = true; $('q').parentNode.classList.remove('loading'); return; }
   $('q').parentNode.classList.add('loading');
   try {
-    const res = await searchPlaces(q);
+    // Gõ tự động chỉ dùng cache/Photon; chỉ khi người dùng nhấn Enter mới gọi backend (tránh autocomplete Nominatim).
+    const res = await searchPlaces(q, !!explicit);
     if (seq !== searchSeq) return;
     showSuggest(res.map((r, i) => '<li data-i="' + i + '">' + esc(r.name) + '<small>' + esc(r.display) + '</small></li>').join('') ||
-      '<li style="cursor:default">Không thấy kết quả. Thử gõ thêm tên thành phố, chọn trường ở mục "Chọn nhanh", hoặc bấm trực tiếp lên bản đồ.</li>', res);
+      '<li style="cursor:default">Không thấy kết quả. Thử nhấn Enter, gõ thêm tên thành phố, chọn trường ở "Chọn nhanh", hoặc bấm lên bản đồ.</li>', res);
   } catch (e) {
     if (seq !== searchSeq) return;
     showSuggest('<li style="cursor:default">Không tìm được lúc này (dịch vụ bản đồ bận). Bạn có thể <span class="retry" id="retrysearch">thử lại</span>, chọn trường ở "Chọn nhanh", hoặc bấm lên bản đồ.</li>', []);
   } finally { if (seq === searchSeq) $('q').parentNode.classList.remove('loading'); }
 }
-$('q').addEventListener('input', () => { clearTimeout(suggestTimer); suggestTimer = setTimeout(doSearch, 350); });
+$('q').addEventListener('input', () => { clearTimeout(suggestTimer); suggestTimer = setTimeout(() => doSearch(false), 550); });
 $('q').addEventListener('keydown', e => {
   const ul = $('suggest'), items = ul.querySelectorAll('li[data-i]');
+  if (e.key === 'Enter' && (ul.hidden || !items.length)) { e.preventDefault(); clearTimeout(suggestTimer); doSearch(true); return; }
   if (!items.length || ul.hidden) return;
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     e.preventDefault(); activeIdx = (activeIdx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
@@ -416,8 +427,9 @@ async function poll() {
   $('phase').textContent = (st.status === 'queued' ? 'Đang chờ tới lượt…' : p.phase) + (p.target && cap > p.target ? '  (báo cáo cuối giữ ' + p.target + ' tin tốt nhất trong ' + cap + ' tin quét được)' : '');
   const live = $('live');
   st.results.forEach(r => {
+    const lk = safeUrl(r.link);
     const d = document.createElement('div'); d.className = 'item';
-    d.innerHTML = '<b>' + esc(r.gia) + ' đ</b><span>' + (r.link ? '<a target="_blank" rel="noopener" href="' + esc(r.link) + '">' : '') + esc(r.noi || r.dia_chi || '') + (r.link ? '</a>' : '') + (r.m2 ? ' · ' + r.m2 + ' m²' : '') + ' <small>(' + esc(r.nguon === 'Facebook' ? (r.nhom || 'Facebook') : r.nguon) + ')</small></span><span class="sc">' + (r.diem == null ? '' : r.diem) + '</span>';
+    d.innerHTML = '<b>' + esc(r.gia) + ' đ</b><span>' + (lk ? '<a target="_blank" rel="noopener noreferrer" href="' + esc(lk) + '">' : '') + esc(r.noi || r.dia_chi || '') + (lk ? '</a>' : '') + (r.m2 ? ' · ' + esc(r.m2) + ' m²' : '') + ' <small>(' + esc(r.nguon === 'Facebook' ? (r.nhom || 'Facebook') : r.nguon) + ')</small></span><span class="sc">' + (r.diem == null ? '' : esc(r.diem)) + '</span>';
     live.insertBefore(d, live.firstChild);
     while (live.children.length > 12) live.removeChild(live.lastChild);
   });
@@ -522,15 +534,49 @@ async function health() {
   }
   clearTimeout(slow); el.textContent = 'Không kết nối được'; el.className = 'srv down'; return false;
 }
+// Cấu hình mặc định để giao diện hiện tức thì (< 2s) ngay cả khi backend đang ngủ
+const DEFAULT_CFG = {
+  map: { tile_url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '© OpenStreetMap', provider: 'nominatim' },
+  tiles: [
+    { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '© OpenStreetMap', subdomains: 'abc' },
+    { url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', attribution: '© OpenStreetMap © CARTO', subdomains: 'abcd' }
+  ],
+  fb_server_enabled: false,
+  save_images_web: false,
+  sites: [
+    { id: 'phongtro.vn', verified: true, note: 'web đăng tin trọ chuyên biệt' },
+    { id: 'muaban.net', verified: true, note: 'rao vặt lớn, có ngày đăng và nhãn tin hết hạn' },
+    { id: 'guland.vn', verified: true, note: 'tổng hợp tin bất động sản' },
+    { id: 'nhatot.com', verified: false, note: 'thường chặn bot (403) — nếu bị chặn sẽ tự bỏ qua' },
+    { id: 'batdongsan.com.vn', verified: false, note: 'thường chặn bot — nếu bị chặn sẽ tự bỏ qua' }
+  ]
+};
+function applyFeatureFlags() {
+  if (!CFG) return;
+  const fbbox = $('fbbox');
+  if (fbbox && CFG.fb_server_enabled === false) {
+    fbbox.hidden = true;
+    const fbon = $('fbon'); if (fbon) fbon.checked = false;
+  }
+  const img = $('img');
+  if (img && CFG.save_images_web === false) img.checked = false;
+}
 async function init() {
+  // 1) Dựng giao diện NGAY LẬP TỨC, không chặn bởi /api/health (đảm bảo <= 2s kể cả khi Render ngủ)
+  CFG = DEFAULT_CFG;
+  renderSites(); renderPrefs(false); renderQuick(); initMap(); restoreState();
+  $('guidelink').href = guideHref(); $('guidenav').href = guideHref();
+  applyFeatureFlags(); updateSummary();
+  // 2) Kết nối backend nền
   try {
-    await health();
+    const ok = await health();
+    if (!ok) return;
     CFG = await api('/api/config');
     if (CFG.need_code) { $('unlock').hidden = false; return; }
-    renderSites(); renderPrefs(false); renderQuick(); initMap(); restoreState(); $('guidelink').href = guideHref(); $('guidenav').href = guideHref(); updateSummary();
+    renderSites(); restoreState(); applyFeatureFlags(); updateSummary();
     await refreshMe();
     if (ME.active_job) startRun(ME.active_job);
-  } catch (e) { $('mapnote').textContent = 'Lỗi tải ứng dụng: ' + e.message; }
+  } catch (e) { $('mapnote').textContent = 'Máy chủ chưa sẵn sàng: ' + e.message; }
 }
 window.__timtro = { grab: ttGrabFacebook, setPlace: setPlace, get state() { return { place: place, units: units, jid: jid }; } };
 init();
